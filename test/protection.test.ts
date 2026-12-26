@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
-import { createFairness } from '../src/fairness.ts';
+import { createFairness, getLevel } from '../src/fairness.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
@@ -48,22 +48,88 @@ const api = async (id: number, method: string, path: string, body?: object) => {
 };
 const put = (id: number, baseRevision: number, data: object) => api(id, 'PUT', '/api/save', { baseRevision, device: 'a', data });
 
+/** Записи одного игрока подряд, как их видит сервер: отказ оставляет прошлую */
+const playing = (id: number) => {
+  let last: any = null;
+  return (data: any, nowMs: number) => {
+    const verdict = fairness.check(id, data, last, nowMs);
+    if (verdict !== 'refused') last = data;
+    return verdict;
+  };
+};
+const START = { harvests: 0, coins: 500, exp: 0 };
+const of = (version: number, { harvests, coins, exp }: typeof START) => {
+  const data = save(harvests, coins, exp);
+  data.game.version = version;
+  return data;
+};
+
 test('честный прогресс не вызывает подозрений', () => {
-  assert.equal(fairness.check(1, save(900, 400_000, 90_000), 0), true); // играл в браузере до появления сервера
-  assert.equal(fairness.check(1, save(950, 600_000, 95_000), 1000), true); // собрал всё сразу
-  assert.equal(fairness.check(1, save(950 + 400 * 24, 5_000_000, 500_000), 24 * HOUR), true); // день без перерыва
-  assert.equal(fairness.check(1, save(100), 25 * HOUR), true); // выбрал сад с другого устройства
+  const write = playing(1);
+  assert.equal(write(of(5, START), 0), 'fair');
+  assert.equal(write(of(5, { harvests: 9, coins: 9000, exp: 700 }), 3 * HOUR), 'fair');
+  assert.equal(write(of(5, { harvests: 30, coins: 60_000, exp: 4000 }), 24 * HOUR), 'fair');
+  // Месяц без связи с сервером
+  assert.equal(write(of(5, { harvests: 1500, coins: 900_000, exp: 40_000 }), 31 * 24 * HOUR), 'fair');
+  // Взял сад с другого устройства, потом вернул прежний
+  assert.equal(write(of(5, START), 31 * 24 * HOUR), 'fair');
+  assert.equal(write(of(5, { harvests: 1500, coins: 900_000, exp: 40_000 }), 32 * 24 * HOUR), 'fair');
+  // Купил бокс и продал его за половину
+  assert.equal(write(of(5, { harvests: 1500, coins: 100_000, exp: 40_000 }), 32 * 24 * HOUR), 'fair');
+  assert.equal(write(of(5, { harvests: 1500, coins: 500_000, exp: 40_000 }), 32 * 24 * HOUR), 'fair');
 });
 
-test('невозможный прогресс замечен, и отметка остаётся', () => {
-  fairness.check(2, save(0), 0);
-  assert.equal(fairness.check(2, save(900), HOUR), false);
-  assert.equal(fairness.check(2, save(0), 2 * HOUR), false);
-  assert.equal(fairness.check(3, save(0, 1e9), 0), false);
-  assert.equal(fairness.check(4, save(0, 0, 1e6), 0), false);
-  // Много мелких записей подряд тоже видно
-  fairness.check(5, save(0), 0);
-  assert.equal([50, 100, 150].every((n) => fairness.check(5, save(n), n)), false);
+test('пересчёт опыта в новой версии игры не считается накруткой', () => {
+  const write = playing(6);
+  write(of(4, START), 0);
+  for (let day = 1; day <= 8; day++) assert.equal(write(of(4, { harvests: day * 80, coins: day * 60_000, exp: day * 3700 }), day * 24 * HOUR), 'fair');
+  const oldLevel = getLevel(4, 8 * 3700);
+  let exp = 0;
+  while (getLevel(5, exp) < oldLevel) exp += 100;
+  assert.equal(write(of(5, { harvests: 640, coins: 480_000, exp }), 8 * 24 * HOUR), 'fair');
+  assert.equal(write(of(5, { harvests: 640, coins: 480_000, exp: exp * 4 }), 8 * 24 * HOUR), 'refused');
+});
+
+test('невозможный прогресс не записывается', () => {
+  const write = playing(2);
+  write(of(5, START), 0);
+  assert.equal(write(of(5, { ...START, coins: 1e9 }), HOUR), 'refused');
+  assert.equal(write(of(5, { ...START, coins: 200_000 }), HOUR), 'refused');
+  assert.equal(fairness.isFair(2), true); // мало ли что, двух отказов для отметки недостаточно
+  assert.equal(write(of(5, { ...START, exp: 1e6 }), HOUR), 'refused');
+  assert.equal(fairness.isFair(2), false);
+  // Отказ не мешает играть дальше честно
+  assert.equal(write(of(5, { harvests: 3, coins: 900, exp: 60 }), HOUR), 'suspicious');
+});
+
+test('мелкими записями предел не обойти', () => {
+  const write = playing(5);
+  write(of(5, START), 0);
+  const verdicts = Array.from({ length: 200 }, (_, i) => write(of(5, { harvests: i, coins: 500 + i * 5000, exp: 0 }), i * 1000));
+  assert.ok(verdicts.includes('refused'));
+});
+
+test('новичка с невозможным прогрессом сервер отмечает, но сад ему оставляет', () => {
+  assert.equal(fairness.check(3, save(0, 1e9), null, 0), 'suspicious');
+  assert.equal(fairness.check(4, save(0, 0, 1e6), null, 0), 'suspicious');
+  assert.equal(fairness.check(7, save(900), null, 0), 'suspicious');
+  assert.equal(fairness.countCheaters(), 5);
+});
+
+test('сервер возвращает последнее честное сохранение, время и не верит уровню', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const first = of(5, START);
+  first.game.state.profile.level = 25;
+  const { body } = await put(40, 0, first);
+  assert.ok(Math.abs(body.now - Date.now()) < 5000);
+  assert.equal(saves.get(40)!.data.game.state.profile.level, 1);
+  const refused = await put(40, 1, of(5, { ...START, coins: 1e9 }));
+  assert.equal(refused.status, 422);
+  assert.equal(refused.body.save.data.game.state.profile.coins, 500);
+  assert.equal(saves.get(40)!.revision, 1);
+  // Старая версия игры не затирает новую
+  assert.equal((await put(40, 1, of(4, START))).status, 409);
+  assert.equal((await put(40, 1, of(5, { ...START, coins: 700 }))).status, 200);
 });
 
 test('сохранение нарушителя цело, но подарка пригласившему нет', async (t) => {

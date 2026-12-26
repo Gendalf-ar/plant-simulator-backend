@@ -78,9 +78,9 @@ test('без входа сохранения недоступны', async () => 
 });
 
 test('сохранение и загрузка, у каждого игрока своё', async () => {
-  assert.deepEqual((await call('GET', login(1))).body, { save: null });
-  assert.deepEqual(await put(1, 0, 100), { status: 200, body: { revision: 1 } });
-  assert.deepEqual(await put(1, 1, 150), { status: 200, body: { revision: 2 } });
+  assert.equal((await call('GET', login(1))).body.save, null);
+  assert.deepEqual((await put(1, 0, 100)).body.revision, 1);
+  assert.deepEqual((await put(1, 1, 150)).body.revision, 2);
   const { save } = (await call('GET', login(1))).body;
   assert.equal(save.revision, 2);
   assert.equal(save.device, 'phone');

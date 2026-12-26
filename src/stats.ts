@@ -94,7 +94,7 @@ export const createStats = (db: DatabaseSync) => {
     },
 
     /** Отчёт для владельца */
-    describe(nowMs = Date.now()): string {
+    describe(nowMs = Date.now(), cheaters = 0): string {
       const ago = (days: number) => dayOf(nowMs - days * DAY_MS);
       const get = (from: number, to: number) => sum.get(ago(from), ago(to)) as Record<'players' | 'newcomers' | 'nextDay' | 'week' | 'harvests', number>;
       const day = (title: string, days: number) => {
@@ -121,6 +121,7 @@ export const createStats = (db: DatabaseSync) => {
         `Уровень 10 и выше: ${share(level.ten, level.n)}`,
         `Уровень 18 и выше: ${share(level.top, level.n)}`,
         ...(top.length ? ['', 'Сейчас растёт чаще всего:', ...top] : []),
+        ...(cheaters ? ['', `Замечены в накрутке: ${cheaters}`] : []),
         '',
         'Сутки начинаются в полночь по Гринвичу.',
       ].join('\n');

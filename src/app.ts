@@ -5,6 +5,7 @@ import type { Ads } from './ads.ts';
 import type { Channel, ChannelRewards } from './channels.ts';
 import { parseSettings } from './contest.ts';
 import type { Contest } from './contest.ts';
+import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
 import { describeGarden } from './helps.ts';
@@ -114,7 +115,7 @@ export const createApp = ({
     friends.remember(playerId, name);
     if (req.method === 'GET') {
       stats.visit(playerId);
-      sendJson(res, 200, { save: saves.get(playerId) });
+      sendJson(res, 200, { save: saves.get(playerId), now: Date.now() });
       return;
     }
     if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
@@ -124,16 +125,27 @@ export const createApp = ({
     if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || typeof device !== 'string' || !device || device.length > 64 || !isSaveData(data) || !isReminders(plan)) {
       throw new HttpError(400, 'bad_save');
     }
-    const revision = saves.put(playerId, baseRevision, device, data);
-    if (revision === null) {
-      sendJson(res, 409, { save: saves.get(playerId) });
+    const previous = saves.get(playerId);
+    // Старая версия игры не должна затереть сохранение новой
+    const isOutdated = !!previous && data.game.version < previous.data.game.version;
+    if (baseRevision !== (previous?.revision ?? 0) || isOutdated) {
+      sendJson(res, 409, { save: previous, now: Date.now() });
       return;
     }
+    const verdict = fairness.check(playerId, data, previous?.data ?? null);
+    if (verdict === 'refused') {
+      sendJson(res, 422, { save: previous, now: Date.now() });
+      return;
+    }
+    const { profile } = data.game.state;
+    // Уровень видят друзья, поэтому считаем его сами
+    if (data.game.version > 4) profile.level = Math.min(profile.level, getLevel(data.game.version, profile.experience));
+    const revision = saves.put(playerId, baseRevision, device, data);
     reminders.plan(playerId, plan);
-    const isFair = fairness.check(playerId, data);
+    const isFair = verdict === 'fair';
     if (isFair) stats.addHarvests(playerId, data.game.state.profile.totalHarvests);
     if (isFair && data.game.state.profile.totalHarvests >= 1) friends.rewardInviter(playerId);
-    sendJson(res, 200, { revision });
+    sendJson(res, 200, { revision, now: Date.now() });
   };
 
   const describeFriends = (playerId: number) => {

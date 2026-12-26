@@ -1,59 +1,135 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { SaveData } from './saves.ts';
+import type { Profile, SaveData } from './saves.ts';
 
 const HOUR_MS = 3600 * 1000;
-// Пределы с большим запасом. При изменении наград и скорости роста в игре проверьте и их
-/** Самый быстрый сорт на всех местах самого большого бокса с лучшим оборудованием даёт около 540 урожаев в час */
-const HARVESTS_PER_HOUR = 700;
-const HARVESTS_AT_ONCE = 60;
-/** Лучший урожай, отжатый в розин, приносит меньше, а запас покрывает награды и продажу всего оборудования */
-const COINS_PER_HARVEST = 200_000;
-const SPARE_COINS = 500_000;
-const EXP_PER_HARVEST = 1000;
-const SPARE_EXP = 60_000;
-const EXP_PER_DAY = 1000;
+/** Последняя версия сохранений, где опыт за уровни считался по-старому */
+const EVEN_EXP_VERSION = 4;
+
+/** Та же формула, что в игре, в src/utils/levels.ts */
+const getLevelStart = (level: number) => Math.round(50 * level * (level - 1) * (1 + ((level - 1) / 6) ** 2));
+const getEvenLevelStart = (level: number) => 50 * level * (level - 1);
+const MAX_LEVEL = 500;
+const findLevel = (experience: number, start: (level: number) => number) => {
+  let level = 1;
+  while (level < MAX_LEVEL && start(level + 1) <= experience) level += 1;
+  return level;
+};
+
+/** Уровень по опыту. До четвёртой версии каждый уровень стоил 100 опыта */
+export const getLevel = (version: number, experience: number): number => {
+  if (version < EVEN_EXP_VERSION) return Math.floor(experience / 100) + 1;
+  return findLevel(experience, version === EVEN_EXP_VERSION ? getEvenLevelStart : getLevelStart);
+};
+
+/** Опыт старой версии по новой шкале: уровень и заполненная часть полоски те же */
+const convertExperience = (version: number, experience: number) => {
+  if (version < EVEN_EXP_VERSION) return getLevelStart(getLevel(version, experience)) + (experience % 100) * getLevel(version, experience);
+  const level = findLevel(experience, getEvenLevelStart);
+  const share = (experience - getEvenLevelStart(level)) / (100 * level);
+  return getLevelStart(level) + share * (getLevelStart(level + 1) - getLevelStart(level));
+};
+
+/** С этого уровня доступно почти всё оборудование, и доход больше не растёт */
+const TOP_LEVEL = 22;
+/**
+ * Больше за час не получить, даже если играть без перерыва с лучшим оборудованием уровня.
+ * При изменении наград и скорости роста в игре проверьте и эти пределы
+ */
+const getHourly = (level: number) => {
+  const square = Math.min(level, TOP_LEVEL) ** 2;
+  return { harvests: 40 + square, coins: 2000 + 750 * square, exp: 500 + 30 * square };
+};
+/** Запас на подарки, достижения и первые минуты игры */
+const SPARE = { harvests: 60, coins: 60_000, exp: 8000 };
+/** За сколько часов копится запас, если не играть. Нужен для урожая, который долго лежал в мастерской */
+const MAX_SAVED_HOURS = 72;
+/** После стольких отказов игрок считается нарушителем */
+const MAX_REFUSALS = 3;
+
+export type Verdict =
+  | 'fair'
+  /** Записать можно, но подарков за этого игрока другим не будет */
+  | 'suspicious'
+  /** Столько не заработать: запись не принимать */
+  | 'refused';
 
 /**
- * Замечает прогресс, который нельзя получить игрой. Сохранение при этом не отклоняется:
- * ошибка в расчётах не должна стоить игроку сада. Отмеченный игрок не приносит подарков другим
+ * Следит, чтобы прогресс не рос быстрее, чем позволяет игра. У игрока есть запас урожаев, монет и опыта:
+ * он пополняется со временем, а каждая запись тратит его на прирост
  */
 export const createFairness = (db: DatabaseSync) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS fairness (
       player_id INTEGER PRIMARY KEY,
-      -- Первая запись игрока на сервере: от неё считается скорость
+      -- Первая запись игрока на сервере
       since INTEGER NOT NULL,
       harvests INTEGER NOT NULL,
       suspicion TEXT
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS allowance (
+      player_id INTEGER PRIMARY KEY,
+      checked_at INTEGER NOT NULL,
+      harvests REAL NOT NULL,
+      coins REAL NOT NULL,
+      exp REAL NOT NULL,
+      refusals INTEGER NOT NULL
+    ) STRICT;
   `);
   const start = db.prepare('INSERT INTO fairness VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING');
-  const select = db.prepare('SELECT since, harvests, suspicion FROM fairness WHERE player_id = ?');
-  const mark = db.prepare('UPDATE fairness SET suspicion = ? WHERE player_id = ?');
+  const select = db.prepare('SELECT since, suspicion FROM fairness WHERE player_id = ?');
+  const mark = db.prepare('UPDATE fairness SET suspicion = ? WHERE player_id = ? AND suspicion IS NULL');
+  const count = db.prepare('SELECT count(*) AS n FROM fairness WHERE suspicion IS NOT NULL');
+  const selectAllowance = db.prepare('SELECT * FROM allowance WHERE player_id = ?');
+  const setAllowance = db.prepare('INSERT OR REPLACE INTO allowance VALUES (?, ?, ?, ?, ?, ?)');
+  const refuse = db.prepare('UPDATE allowance SET refusals = refusals + 1 WHERE player_id = ? RETURNING refusals');
 
-  const findCheat = ({ coins, experience, totalHarvests }: SaveData['game']['state']['profile'], since: number, harvests: number, nowMs: number) => {
-    const hours = Math.max(0, nowMs - since) / HOUR_MS;
-    if (totalHarvests - harvests > HARVESTS_AT_ONCE + HARVESTS_PER_HOUR * hours) return 'harvests';
-    if (coins > SPARE_COINS + COINS_PER_HARVEST * totalHarvests) return 'coins';
-    if (experience > SPARE_EXP + EXP_PER_HARVEST * totalHarvests + (EXP_PER_DAY * hours) / 24) return 'experience';
-    return null;
-  };
+  const isFair = (playerId: number): boolean => (select.get(playerId)?.suspicion ?? null) === null;
 
   return {
-    /** Не был ли игрок замечен в накрутке */
-    isFair: (playerId: number): boolean => (select.get(playerId)?.suspicion ?? null) === null,
+    isFair,
+    /** Сколько игроков замечено в накрутке */
+    countCheaters: (): number => Number(count.get()!.n),
 
-    /** Проверяет новую запись и говорит, честный ли это игрок */
-    check(playerId: number, data: SaveData, nowMs = Date.now()): boolean {
+    /** Сравнивает новую запись с прошлой. previous = null, если игрок пишет впервые */
+    check(playerId: number, data: SaveData, previous: SaveData | null, nowMs = Date.now()): Verdict {
       const { profile } = data.game.state;
+      const { version } = data.game;
       start.run(playerId, nowMs, Math.floor(profile.totalHarvests));
-      const row = select.get(playerId)!;
-      if (row.suspicion !== null) return false;
-      const cheat = findCheat(profile, Number(row.since), Number(row.harvests), nowMs);
-      if (!cheat) return true;
-      mark.run(cheat, playerId);
-      console.warn('Невозможный прогресс в сохранении:', cheat);
-      return false;
+      const before: Pick<Profile, 'coins' | 'experience' | 'totalHarvests'> = previous?.game.state.profile ?? { coins: 0, experience: 0, totalHarvests: 0 };
+      const oldVersion = previous?.game.version ?? version;
+      const oldExperience = oldVersion <= EVEN_EXP_VERSION && version > EVEN_EXP_VERSION ? convertExperience(oldVersion, before.experience) : before.experience;
+      const gained = {
+        harvests: Math.max(0, profile.totalHarvests - before.totalHarvests),
+        coins: profile.coins - before.coins,
+        exp: Math.max(0, profile.experience - oldExperience),
+      };
+
+      const row = selectAllowance.get(playerId);
+      if (!row) setAllowance.run(playerId, nowMs, SPARE.harvests, SPARE.coins, SPARE.exp, 0);
+      // Кто играл до появления проверки, тому время считаем с первой записи
+      const checkedAt = Number(row?.checked_at ?? select.get(playerId)!.since);
+      const hours = Math.max(0, nowMs - checkedAt) / HOUR_MS;
+      // Уровень берём прошлый: иначе накрученный опыт сам поднял бы себе предел
+      const hourly = getHourly(getLevel(version, oldExperience) + 1);
+      const left = (key: 'harvests' | 'coins' | 'exp') =>
+        Math.min(Math.max(Number(row?.[key] ?? 0), SPARE[key] + hourly[key] * MAX_SAVED_HOURS), Number(row?.[key] ?? SPARE[key]) + hourly[key] * hours)
+        // Половину потраченного можно вернуть, если продать покупки
+        - (key === 'coins' && gained.coins < 0 ? gained.coins / 2 : gained[key]);
+      const rest = { harvests: left('harvests'), coins: left('coins'), exp: left('exp') };
+
+      const broken = (['harvests', 'exp', 'coins'] as const).find((key) => rest[key] < 0);
+      if (!broken) {
+        setAllowance.run(playerId, nowMs, rest.harvests, rest.coins, rest.exp, Number(row?.refusals ?? 0));
+        return isFair(playerId) ? 'fair' : 'suspicious';
+      }
+      console.warn('Невозможный прогресс в сохранении:', broken);
+      // Возвращать новичка не к чему, поэтому сад остаётся у него, но с отметкой
+      if (!previous) {
+        mark.run(broken, playerId);
+        return 'suspicious';
+      }
+      if (Number(refuse.get(playerId)!.refusals) >= MAX_REFUSALS) mark.run(broken, playerId);
+      return 'refused';
     },
   };
 };

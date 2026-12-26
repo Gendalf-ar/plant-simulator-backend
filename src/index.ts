@@ -36,7 +36,7 @@ const bot = createBot({
   gameUrl,
   channelNames: parseChannels(CHANNELS),
   ownerId,
-  describeStats: stats.describe,
+  describeStats: () => stats.describe(Date.now(), fairness.countCheaters()),
 });
 const server = createApp({
   saves,
