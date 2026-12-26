@@ -1,6 +1,4 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 
 /** Содержимое одного хранилища игры в том виде, в каком его пишет zustand/persist */
 interface StoredState {
@@ -36,12 +34,8 @@ export const isSaveData = (value: unknown): value is SaveData =>
   isStoredState(value.plants) &&
   Array.isArray(value.plants.state.plants);
 
-export const openSaves = (file: string) => {
-  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
+export const createSaves = (db: DatabaseSync) => {
   db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS saves (
       player_id INTEGER PRIMARY KEY,
       revision INTEGER NOT NULL,
@@ -77,9 +71,7 @@ export const openSaves = (file: string) => {
           : update.run(device, nowMs, json, playerId, baseRevision);
       return changes ? baseRevision + 1 : null;
     },
-
-    close: () => db.close(),
   };
 };
 
-export type Saves = ReturnType<typeof openSaves>;
+export type Saves = ReturnType<typeof createSaves>;

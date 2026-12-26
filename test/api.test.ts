@@ -6,13 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { openSaves } from '../src/saves.ts';
+import { openDatabase } from '../src/database.ts';
+import { createReminders } from '../src/reminders.ts';
+import { createSaves } from '../src/saves.ts';
 import { createInitData, verifyInitData } from '../src/telegram.ts';
 
 const TOKEN = '123456:test-token';
 const dir = mkdtempSync(join(tmpdir(), 'plant-server-'));
-const saves = openSaves(join(dir, 'db', 'game.db'));
-const server = createApp({ saves, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+const db = openDatabase(join(dir, 'db', 'game.db'));
+const reminders = createReminders(db);
+const server = createApp({ saves: createSaves(db), reminders, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
 let base = '';
 
 before(async () => {
@@ -26,7 +29,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   await new Promise((done) => server.close(done));
-  saves.close();
+  db.close();
   rmSync(dir, { recursive: true });
 });
 
@@ -87,6 +90,23 @@ test('устаревшая запись не затирает новую', async
   }
   const results = await Promise.all([put(3, 2, 10), put(3, 2, 20), put(3, 2, 30)]);
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409]);
+});
+
+test('напоминания: план заменяется новой записью и отдаётся один раз', async () => {
+  const plan = (baseRevision: number, list: unknown) =>
+    call('PUT', login(8), { baseRevision, device: 'a', data: data(1), reminders: list });
+  reminders.setEnabled(8, true);
+  assert.equal((await plan(0, [{ at: 1000, count: 1 }])).status, 200);
+  assert.equal((await plan(1, [{ at: 2000, count: 2 }, { at: 3000, count: 1 }, { at: 9000, count: 1 }])).status, 200);
+  assert.equal((await plan(1, [{ at: 1, count: 9 }])).status, 409);
+  assert.deepEqual(reminders.takeDue(1500), []);
+  assert.deepEqual(reminders.takeDue(3000), [{ playerId: 8, count: 3 }]);
+  assert.deepEqual(reminders.takeDue(3000), []);
+  reminders.setEnabled(8, false);
+  assert.deepEqual(reminders.takeDue(9000), []);
+  for (const bad of [{}, [{ at: 'x', count: 1 }], [{ at: 1, count: 0 }], [null], Array(6).fill({ at: 1, count: 1 })]) {
+    assert.equal((await plan(2, bad)).status, 400);
+  }
 });
 
 test('испорченные и слишком большие данные отклоняются', async () => {

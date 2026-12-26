@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isReminders } from './reminders.ts';
+import type { Reminders } from './reminders.ts';
 import { isSaveData } from './saves.ts';
 import type { Saves } from './saves.ts';
 import { serveStatic } from './staticFiles.ts';
@@ -11,6 +13,7 @@ const RATE_LIMIT = 120;
 
 export interface AppOptions {
   saves: Saves;
+  reminders: Reminders;
   botToken: string;
   staticDir?: string;
   allowedOrigins?: string[];
@@ -46,7 +49,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
   }
 };
 
-export const createApp = ({ saves, botToken, staticDir, allowedOrigins = [] }: AppOptions) => {
+export const createApp = ({ saves, reminders, botToken, staticDir, allowedOrigins = [] }: AppOptions) => {
   let requests = new Map<number, number>();
   const resetLimits = setInterval(() => { requests = new Map(); }, 60_000);
   resetLimits.unref();
@@ -70,13 +73,17 @@ export const createApp = ({ saves, botToken, staticDir, allowedOrigins = [] }: A
     if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
 
     const body = await readJson(req);
-    const { baseRevision, device, data } = body ?? {};
-    if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || typeof device !== 'string' || !device || device.length > 64 || !isSaveData(data)) {
+    const { baseRevision, device, data, reminders: plan = [] } = body ?? {};
+    if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || typeof device !== 'string' || !device || device.length > 64 || !isSaveData(data) || !isReminders(plan)) {
       throw new HttpError(400, 'bad_save');
     }
     const revision = saves.put(playerId, baseRevision, device, data);
-    if (revision === null) sendJson(res, 409, { save: saves.get(playerId) });
-    else sendJson(res, 200, { revision });
+    if (revision === null) {
+      sendJson(res, 409, { save: saves.get(playerId) });
+      return;
+    }
+    reminders.plan(playerId, plan);
+    sendJson(res, 200, { revision });
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
