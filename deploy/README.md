@@ -46,7 +46,14 @@ cp deploy/env.example .env
 
 1. Зарегистрируйтесь на [tailscale.com](https://tailscale.com).
 2. На странице [DNS](https://login.tailscale.com/admin/dns) включите **MagicDNS** и **HTTPS Certificates**.
-3. На странице [Access controls](https://login.tailscale.com/admin/acls) найдите раздел **Funnel** и нажмите **Add Funnel to policy**. Он разрешает открывать адрес для всего интернета.
+3. На странице [Access controls](https://login.tailscale.com/admin/acls) откройте **Definitions → Node attributes**. Нужна строка, где цель `autogroup:member`, а атрибут `funnel`: она разрешает открывать адрес для всего интернета. Если её нет, добавьте. То же самое можно сделать в **JSON editor**, вставив перед последней скобкой `}`:
+
+   ```json
+   "nodeAttrs": [
+     { "target": ["autogroup:member"], "attr": ["funnel"] },
+   ],
+   ```
+
 4. На странице [Keys](https://login.tailscale.com/admin/settings/keys) создайте ключ (**Generate auth key**) без тегов.
 
 ## 4. Впишите настройки

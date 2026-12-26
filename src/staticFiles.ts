@@ -1,8 +1,10 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -19,7 +21,40 @@ const TYPES: Record<string, string> = {
 
 const findFile = async (path: string) => {
   const info = await stat(path).catch(() => null);
-  return info?.isFile() ? { path, size: info.size } : null;
+  return info?.isFile() ? { path, size: info.size, modified: info.mtimeMs } : null;
+};
+
+type StaticFile = NonNullable<Awaited<ReturnType<typeof findFile>>>;
+type Encoding = 'br' | 'gzip';
+
+// Картинки png, jpg, webp и шрифты уже сжаты, а мелкие файлы от сжатия почти не выигрывают
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
+const MIN_SIZE = 1024;
+
+const compressors: Record<Encoding, (data: Buffer) => Promise<Buffer>> = {
+  br: (data) => promisify(brotliCompress)(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+  gzip: (data) => promisify(gzip)(data, { level: 9 }),
+};
+
+/** Сжатые файлы хранятся в памяти: каждый сжимается один раз, а после обновления игры – заново */
+const compressed = new Map<string, { version: string; body: Promise<Buffer> }>();
+
+const compress = (file: StaticFile, encoding: Encoding) => {
+  const key = `${encoding}:${file.path}`;
+  const version = `${file.size}:${file.modified}`;
+  const known = compressed.get(key);
+  if (known?.version === version) return known.body;
+  const body = readFile(file.path).then(compressors[encoding]);
+  compressed.set(key, { version, body });
+  body.catch(() => compressed.delete(key));
+  return body;
+};
+
+/** Лучшее сжатие, которое понимает браузер. Запись вида «br;q=0» означает отказ */
+const pickEncoding = (header: string | string[] | undefined): Encoding | null => {
+  const accepted = String(header ?? '').toLowerCase().split(',').map((part) => part.trim())
+    .filter((part) => !/;\s*q=0(\.0*)?$/.test(part)).map((part) => part.split(';')[0].trim());
+  return accepted.includes('br') ? 'br' : accepted.includes('gzip') ? 'gzip' : null;
 };
 
 /** Отдаёт файл собранной игры. Страницы игры (/shop, /profile) открывает index.html */
@@ -37,14 +72,22 @@ export const serveStatic = async (root: string, pathname: string, req: IncomingM
   const file = (await findFile(target)) ?? (extname(target) ? null : await findFile(resolve(base, 'index.html')));
   if (!file) return false;
 
+  const extension = extname(file.path).toLowerCase();
+  const canCompress = COMPRESSIBLE.has(extension) && file.size >= MIN_SIZE;
+  const encoding = canCompress ? pickEncoding(req.headers['accept-encoding']) : null;
+  const body = encoding ? await compress(file, encoding) : null;
+
   res.writeHead(200, {
-    'Content-Type': TYPES[extname(file.path).toLowerCase()] ?? 'application/octet-stream',
-    'Content-Length': file.size,
+    'Content-Type': TYPES[extension] ?? 'application/octet-stream',
+    'Content-Length': body ? body.length : file.size,
+    ...(encoding && { 'Content-Encoding': encoding }),
+    ...(canCompress && { Vary: 'Accept-Encoding' }),
     // В именах файлов из assets есть хеш содержимого, остальные проверяются при каждом открытии
     'Cache-Control': decoded.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     'X-Content-Type-Options': 'nosniff',
   });
   if (req.method === 'HEAD') res.end();
+  else if (body) res.end(body);
   else await pipeline(createReadStream(file.path), res);
   return true;
 };
