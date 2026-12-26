@@ -1,14 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /** Содержимое одного хранилища игры в том виде, в каком его пишет zustand/persist */
-interface StoredState {
-  state: Record<string, unknown>;
+interface StoredState<T = Record<string, unknown>> {
+  state: T;
   version: number;
 }
 
-/** Сервер не разбирает прогресс, только хранит его */
+/** Сервер не разбирает прогресс, только хранит его. Друзьям показывает уровень и урожаи */
 export interface SaveData {
-  game: StoredState;
+  game: StoredState<{ profile: Record<string, unknown> }>;
   plants: StoredState;
 }
 

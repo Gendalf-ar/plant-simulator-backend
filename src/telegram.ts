@@ -15,11 +15,20 @@ const sign = (params: URLSearchParams, botToken: string): Buffer => {
   return createHmac('sha256', secret).update(checkString).digest();
 };
 
+export interface TelegramUser {
+  id: number;
+  name: string;
+}
+
+/** Имя из Telegram, пригодное для показа другим игрокам */
+export const cleanName = (name: unknown): string =>
+  (typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40) : '') || 'Игрок';
+
 /**
- * Проверяет подпись initData и возвращает id игрока или null.
+ * Проверяет подпись initData и возвращает игрока или null.
  * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  */
-export const verifyInitData = (initData: string, botToken: string, nowMs = Date.now()): number | null => {
+export const verifyInitData = (initData: string, botToken: string, nowMs = Date.now()): TelegramUser | null => {
   const params = new URLSearchParams(initData);
   const hash = params.get('hash') ?? '';
   if (!/^[0-9a-f]{64}$/i.test(hash)) return null;
@@ -29,8 +38,8 @@ export const verifyInitData = (initData: string, botToken: string, nowMs = Date.
   if (!(age <= MAX_AGE_SECONDS && age >= -CLOCK_SKEW_SECONDS)) return null;
 
   try {
-    const id = JSON.parse(params.get('user') ?? '')?.id;
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    const user = JSON.parse(params.get('user') ?? '');
+    return Number.isSafeInteger(user?.id) && user.id > 0 ? { id: user.id, name: cleanName(user.first_name) } : null;
   } catch {
     return null;
   }

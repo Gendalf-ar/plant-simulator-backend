@@ -4,7 +4,9 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createBot, describeHarvest } from '../src/bot.ts';
 import { openDatabase } from '../src/database.ts';
+import { createFriends } from '../src/friends.ts';
 import { createReminders } from '../src/reminders.ts';
+import { createSaves } from '../src/saves.ts';
 
 // Подставной Telegram: отдаёт заготовленные события и записывает запросы бота
 interface Call { method: string; params: any }
@@ -21,13 +23,15 @@ const telegram = createServer(async (req, res) => {
   if (!reply && call.method === 'getUpdates' && !updates.length) {
     await new Promise((done) => setTimeout(done, 20));
   }
-  const result = call.method === 'getUpdates' ? updates.splice(0) : true;
+  const result = call.method === 'getUpdates' ? updates.splice(0) : call.method === 'getMe' ? { username: 'plant_bot' } : true;
   res.end(JSON.stringify(reply ?? { ok: true, result }));
 });
 const db = openDatabase(':memory:');
+createSaves(db);
 const reminders = createReminders(db);
+const friends = createFriends(db);
 let apiUrl = '';
-const newBot = (gameUrl?: string) => createBot({ token: 'T', reminders, gameUrl, apiUrl });
+const newBot = (gameUrl?: string) => createBot({ token: 'T', reminders, friends, gameUrl, apiUrl });
 
 before(async () => {
   await new Promise<void>((done) => telegram.listen(0, '127.0.0.1', done));
@@ -44,7 +48,7 @@ const until = async (check: () => boolean) => {
   for (let i = 0; i < 200 && !check(); i++) await new Promise((done) => setTimeout(done, 10));
   assert.ok(check(), 'не дождались');
 };
-const message = (id: number, text: string, type = 'private') => updates.push({ update_id: nextId++, message: { text, chat: { id, type } } });
+const message = (id: number, text: string, type = 'private') => updates.push({ update_id: nextId++, message: { text, chat: { id, type }, from: { first_name: ` Игрок\n${id} ` } } });
 const isOn = (id: number) => {
   reminders.plan(id, [{ at: 1, count: 1 }]);
   return reminders.takeDue(1).length === 1;
@@ -75,6 +79,14 @@ test('команды и кнопки', async () => {
     await until(() => sent('editMessageReplyMarkup').length === 1);
     assert.equal(sent('editMessageReplyMarkup')[0].reply_markup.inline_keyboard[1][0].callback_data, 'reminders:on');
     assert.equal(isOn(1), false);
+
+    const url = bot.getInviteUrl(friends.getInviteCode(1)!)!;
+    assert.match(url, /^https:\/\/t\.me\/plant_bot\?start=f_[\w-]{12}$/);
+    message(2, `/start ${url.split('=')[1]}`);
+    await until(() => sent('sendMessage').length === 2);
+    assert.match(sent('sendMessage')[1].text, /друзья с игроком Игрок 1:.*подарок/);
+    assert.equal(friends.list(1)[0].name, 'Игрок 2');
+    calls = calls.filter((c) => c.params.chat_id !== 2);
 
     message(1, '/on');
     message(1, 'привет');

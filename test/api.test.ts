@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
+import { createFriends } from '../src/friends.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
 import { createInitData, verifyInitData } from '../src/telegram.ts';
@@ -15,7 +16,9 @@ const TOKEN = '123456:test-token';
 const dir = mkdtempSync(join(tmpdir(), 'plant-server-'));
 const db = openDatabase(join(dir, 'db', 'game.db'));
 const reminders = createReminders(db);
-const server = createApp({ saves: createSaves(db), reminders, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+const saves = createSaves(db);
+const friends = createFriends(db);
+const server = createApp({ saves, reminders, friends, getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
 let base = '';
 
 before(async () => {
@@ -51,7 +54,7 @@ const put = (id: number, baseRevision: number, coins: number, device = 'phone') 
 
 test('подпись Telegram: верная проходит, чужая, изменённая и старая – нет', () => {
   const good = login(7);
-  assert.equal(verifyInitData(good, TOKEN), 7);
+  assert.deepEqual(verifyInitData(good, TOKEN), { id: 7, name: 'Анна & <Ко>' });
   assert.equal(verifyInitData(good, 'other'), null);
   assert.equal(verifyInitData(good.replace('%3A7%2C', '%3A8%2C'), TOKEN), null);
   assert.equal(verifyInitData(`${good}&extra=1`, TOKEN), null);
@@ -107,6 +110,65 @@ test('напоминания: план заменяется новой запи�
   for (const bad of [{}, [{ at: 'x', count: 1 }], [{ at: 1, count: 0 }], [null], Array(6).fill({ at: 1, count: 1 })]) {
     assert.equal((await plan(2, bad)).status, 400);
   }
+});
+
+test('друзья: приглашение, подарки обоим один раз, удаление', async () => {
+  const api = async (id: number, path = '', method = 'GET') => {
+    const res = await fetch(`${base}/api/friends${path}`, { method, headers: { Authorization: `tma ${createInitData({ id, first_name: `И${id}` }, TOKEN)}` } });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const save = (id: number, baseRevision: number, totalHarvests: unknown, level: unknown = 4) =>
+    call('PUT', createInitData({ id, first_name: `И${id}` }, TOKEN), {
+      baseRevision, device: 'a',
+      data: { game: { state: { profile: { totalHarvests, level } }, version: 3 }, plants: { state: { plants: [] }, version: 0 } },
+    });
+  assert.equal((await fetch(`${base}/api/friends`)).status, 401);
+  const mine = (await api(20)).body;
+  assert.deepEqual([mine.friends, mine.gifts], [[], []]);
+  assert.equal((await api(20)).body.inviteUrl, mine.inviteUrl);
+  const code = mine.inviteUrl.split('f_')[1];
+
+  assert.equal(friends.accept(20, 'И20', code).status, 'self');
+  assert.equal(friends.accept(21, 'И21', 'нет').status, 'unknown');
+  assert.deepEqual(friends.accept(21, 'И21', code), { status: 'friends', name: 'И20', isNew: true });
+  assert.equal(friends.accept(21, 'И21', code).status, 'already');
+  assert.equal(friends.accept(20, 'И20', friends.getInviteCode(21)!).status, 'already');
+  assert.deepEqual((await api(20)).body.friends.map((f: any) => [f.name, f.level]), [['И21', null]]);
+  assert.deepEqual((await api(21)).body.gifts.map((g: any) => [g.kind, g.coins, g.friendName]), [['welcome', 100, 'И20']]);
+
+  await save(21, 0, 0);
+  assert.deepEqual((await api(20)).body.gifts, []);
+  await save(21, 1, 1);
+  await save(21, 2, 2);
+  const { friends: list, gifts } = (await api(20)).body;
+  assert.deepEqual(gifts.map((g: any) => [g.kind, g.coins, g.friendName]), [['invite', 100, 'И21']]);
+  assert.deepEqual([list[0].level, list[0].harvests], [4, 2]);
+  assert.equal(JSON.stringify((await api(20)).body).includes('"21"'), false);
+
+  // Давний игрок дружит, но подарков за него нет
+  await save(22, 0, 5, 'взлом');
+  assert.equal((friends.accept(22, 'И22', code) as any).isNew, false);
+  await save(22, 1, 6, { a: 1 });
+  assert.deepEqual((await api(22)).body.gifts, []);
+  assert.equal((await api(20)).body.gifts.length, 1);
+  assert.deepEqual((await api(20)).body.friends.map((f: any) => f.level), [4, 1]);
+
+  // Удалить можно только своего друга, а повторное приглашение подарков не даёт
+  assert.equal((await api(22, `/${list[0].id}`, 'DELETE')).status, 404);
+  assert.equal((await api(20, `/${list[0].id}`, 'POST')).status, 405);
+  assert.deepEqual((await api(20, `/${list[0].id}`, 'DELETE')).body.friends.map((f: any) => f.name), ['И22']);
+  assert.deepEqual((await api(21)).body.friends, []);
+  assert.equal((friends.accept(21, 'И21', code) as any).isNew, false);
+  await save(21, 3, 9);
+  assert.equal((await api(20)).body.gifts.length, 1);
+
+  // Предел подарков и друзей
+  for (let id = 100; id < 200; id++) {
+    const { status } = friends.accept(id, 'x', code);
+    friends.rewardInviter(id);
+    assert.equal(status, id < 198 ? 'friends' : 'full');
+  }
+  assert.equal((await api(20)).body.gifts.length, 20);
 });
 
 test('испорченные и слишком большие данные отклоняются', async () => {

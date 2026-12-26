@@ -1,6 +1,7 @@
 import { createApp } from './app.ts';
 import { createBot } from './bot.ts';
 import { openDatabase } from './database.ts';
+import { createFriends } from './friends.ts';
 import { createReminders } from './reminders.ts';
 import { createSaves } from './saves.ts';
 
@@ -16,16 +17,20 @@ const gameUrl = GAME_URL?.startsWith('https://') ? GAME_URL : undefined;
 if (!gameUrl) console.warn('GAME_URL не задан или начинается не с https://. Бот будет работать без кнопки «Играть»');
 
 const db = openDatabase(DB_FILE);
+const saves = createSaves(db);
 const reminders = createReminders(db);
+const friends = createFriends(db);
+const bot = createBot({ token: BOT_TOKEN, reminders, friends, gameUrl });
 const server = createApp({
-  saves: createSaves(db),
+  saves,
   reminders,
+  friends,
+  getInviteUrl: bot.getInviteUrl,
   botToken: BOT_TOKEN,
   staticDir: STATIC_DIR || undefined,
   allowedOrigins: ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
 });
 
-const bot = createBot({ token: BOT_TOKEN, reminders, gameUrl });
 bot.start();
 
 server.listen(Number(PORT), HOST, () => console.log(`Сервер игры: http://${HOST}:${PORT}`));

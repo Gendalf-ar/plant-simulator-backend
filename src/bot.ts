@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Friends } from './friends.ts';
 import type { Reminders } from './reminders.ts';
+import { cleanName } from './telegram.ts';
 
 const POLL_SECONDS = 50;
 const REMIND_EVERY_MS = 20_000;
@@ -10,6 +12,7 @@ const SEND_PAUSE_MS = 50;
 export interface BotOptions {
   token: string;
   reminders: Reminders;
+  friends: Friends;
   /** Адрес игры, обязательно https:// */
   gameUrl?: string;
   apiUrl?: string;
@@ -17,7 +20,7 @@ export interface BotOptions {
 
 interface Update {
   update_id: number;
-  message?: { text?: string; chat: { id: number; type: string } };
+  message?: { text?: string; chat: { id: number; type: string }; from?: { first_name?: string } };
   callback_query?: { id: string; data?: string; from: { id: number }; message?: { message_id: number } };
 }
 
@@ -40,7 +43,7 @@ export const describeHarvest = (count: number): string => {
   return `${count} растений созрели`;
 };
 
-export const createBot = ({ token, reminders, gameUrl, apiUrl = 'https://api.telegram.org' }: BotOptions) => {
+export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https://api.telegram.org' }: BotOptions) => {
   const stopping = new AbortController();
   const { signal } = stopping;
 
@@ -75,6 +78,24 @@ export const createBot = ({ token, reminders, gameUrl, apiUrl = 'https://api.tel
       : 'Напоминания выключены.';
   };
 
+  /** Открывает приглашение из ссылки и возвращает строку для приветствия */
+  const acceptInvite = (playerId: number, name: string, code: string): string => {
+    const invite = friends.accept(playerId, name, code);
+    switch (invite.status) {
+      case 'friends':
+        return `Теперь вы друзья с игроком ${invite.name}: вы видите уровень и урожаи друг друга.`
+          + (invite.isNew ? ' В игре вас ждёт подарок: «Награды», вкладка «Друзья».' : '');
+      case 'already':
+        return `Вы уже друзья с игроком ${invite.name}.`;
+      case 'self':
+        return 'Это ваша ссылка. Отправьте её другу.';
+      case 'full':
+        return 'Добавить друга не получилось: список друзей заполнен.';
+      case 'unknown':
+        return 'Приглашение не найдено. Попросите друга прислать ссылку ещё раз.';
+    }
+  };
+
   const handle = async ({ message, callback_query: query }: Update) => {
     if (query) {
       const enabled = query.data === 'reminders:on';
@@ -90,9 +111,13 @@ export const createBot = ({ token, reminders, gameUrl, apiUrl = 'https://api.tel
     if (message?.chat.type !== 'private') return;
     const { id } = message.chat;
     const command = message.text?.split(/[\s@]/)[0];
+    const name = cleanName(message.from?.first_name);
     if (command === '/start') {
+      const code = message.text!.split(/\s+/)[1]?.match(/^f_([\w-]+)$/)?.[1];
+      const invite = code ? `\n\n${acceptInvite(id, name, code)}` : '';
+      friends.remember(id, name);
       reminders.setEnabled(id, true);
-      await send(id, 'Привет! Это симулятор растений: сажайте, поливайте и собирайте урожай.\n\nЯ напишу, когда урожай созреет. Ночью не беспокою.');
+      await send(id, `Привет! Это симулятор растений: сажайте, поливайте и собирайте урожай.${invite}\n\nЯ напишу, когда урожай созреет. Ночью не беспокою.`);
     } else if (command === '/on' || command === '/off') {
       await send(id, setReminders(id, command === '/on'), command === '/on');
     } else {
@@ -109,7 +134,9 @@ export const createBot = ({ token, reminders, gameUrl, apiUrl = 'https://api.tel
 
   const pause = (ms: number) => sleep(ms, undefined, { signal }).catch(() => {});
 
+  let username = '';
   const setUp = async () => {
+    username = (await call<{ username: string }>('getMe')).username;
     await call('setMyCommands', {
       commands: [
         { command: 'start', description: 'Открыть игру' },
@@ -194,5 +221,6 @@ export const createBot = ({ token, reminders, gameUrl, apiUrl = 'https://api.tel
       await work;
     },
     remind,
+    getInviteUrl: (code: string) => (username ? `https://t.me/${username}?start=f_${code}` : null),
   };
 };
