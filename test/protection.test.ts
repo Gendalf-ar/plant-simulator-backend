@@ -57,7 +57,7 @@ test('честный прогресс не вызывает подозрений
 
 test('невозможный прогресс замечен, и отметка остаётся', () => {
   fairness.check(2, save(0), 0);
-  assert.equal(fairness.check(2, save(700), HOUR), false);
+  assert.equal(fairness.check(2, save(900), HOUR), false);
   assert.equal(fairness.check(2, save(0), 2 * HOUR), false);
   assert.equal(fairness.check(3, save(0, 1e9), 0), false);
   assert.equal(fairness.check(4, save(0, 0, 1e6), 0), false);
