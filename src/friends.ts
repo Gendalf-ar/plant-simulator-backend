@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { createHelps } from './helps.ts';
 
 /** Новому игроку, который пришёл по приглашению */
 const WELCOME_COINS = 100;
@@ -16,6 +17,9 @@ export interface Friend {
   /** null – друг ещё не заходил в игру */
   level: number | null;
   harvests: number;
+  plants: number;
+  /** Когда сад друга можно полить снова. null – уже можно */
+  nextHelpAt: number | null;
 }
 
 export interface Gift {
@@ -75,9 +79,10 @@ export const createFriends = (db: DatabaseSync) => {
   const addPair = db.prepare('INSERT INTO friendships (inviter_id, friend_id, gift_pending) VALUES (?, ?, ?)');
   const removePair = db.prepare('DELETE FROM friendships WHERE id = :pair AND (inviter_id = :id OR friend_id = :id)');
   const listFriends = db.prepare(`
-    SELECT f.id, p.name, s.player_id IS NOT NULL AS plays,
+    SELECT f.id, p.name, p.player_id, s.player_id IS NOT NULL AS plays,
       json_extract(s.data, '$.game.state.profile.level') AS level,
-      json_extract(s.data, '$.game.state.profile.totalHarvests') AS harvests
+      json_extract(s.data, '$.game.state.profile.totalHarvests') AS harvests,
+      json_array_length(s.data, '$.plants.state.plants') AS plants
     FROM friendships f
     JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
     LEFT JOIN saves s ON s.player_id = p.player_id
@@ -91,6 +96,13 @@ export const createFriends = (db: DatabaseSync) => {
     "SELECT g.id, g.kind, g.coins, coalesce(p.name, 'Игрок') AS name FROM gifts g LEFT JOIN players p ON p.player_id = g.friend_id WHERE g.player_id = ? AND g.kind IN ('welcome', 'invite') ORDER BY g.id"
   );
 
+  const helps = createHelps(db);
+  const friendOf = db.prepare(`
+    SELECT iif(f.inviter_id = :id, f.friend_id, f.inviter_id) AS player_id, p.name FROM friendships f
+    JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
+    WHERE f.id = :pair AND :id IN (f.inviter_id, f.friend_id)
+  `);
+
   /** Запоминает имя игрока, чтобы его видели друзья */
   const remember = (playerId: number, name: string) => {
     upsertPlayer.run(playerId, name, randomBytes(9).toString('base64url'));
@@ -98,6 +110,13 @@ export const createFriends = (db: DatabaseSync) => {
 
   return {
     remember,
+    helps,
+
+    /** Друг по номеру дружбы. null, если такой дружбы у игрока нет */
+    getFriend: (playerId: number, friendshipId: number): { playerId: number; name: string } | null => {
+      const row = friendOf.get({ id: playerId, pair: friendshipId });
+      return row ? { playerId: Number(row.player_id), name: String(row.name) } : null;
+    },
 
     getInviteCode: (playerId: number): string | null => {
       const row = codeOf.get(playerId);
@@ -147,6 +166,8 @@ export const createFriends = (db: DatabaseSync) => {
         // Числа пришли из чужого сохранения, поэтому приводим их к обычным
         level: row.plays ? Math.max(1, toNumber(row.level)) : null,
         harvests: toNumber(row.harvests),
+        plants: toNumber(row.plants),
+        nextHelpAt: helps.getNextAt(playerId, Number(row.player_id)),
       })),
 
     listGifts: (playerId: number): Gift[] =>

@@ -68,7 +68,9 @@ Telegram открывает игры только по `https://`, поэтом�
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
 | `GET /api/save` | `{ save }`, `null` у нового игрока |
-| `GET /api/friends` | `{ inviteUrl, friends, gifts }` |
+| `GET /api/friends` | `{ inviteUrl, friends, gifts, helps, helpsLeft }` |
+| `GET /api/friends/<id>/garden` | сад друга: растения, оборудование и украшения |
+| `PUT /api/friends/<id>/help` | полив сада друга: `{ result }` и то же, что у `GET /api/friends` |
 | `DELETE /api/friends/<id>` | то же, уже без этого друга |
 | `DELETE /api/me` | `{ ok: true }`, все данные игрока удалены |
 | `PUT /api/save` с `{ baseRevision, device, data, reminders }` | `{ revision }` или `409` и `{ save }`, если на сервере есть запись новее |

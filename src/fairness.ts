@@ -40,6 +40,9 @@ export const createFairness = (db: DatabaseSync) => {
   };
 
   return {
+    /** Не был ли игрок замечен в накрутке */
+    isFair: (playerId: number): boolean => (select.get(playerId)?.suspicion ?? null) === null,
+
     /** Проверяет новую запись и говорит, честный ли это игрок */
     check(playerId: number, data: SaveData, nowMs = Date.now()): boolean {
       const { profile } = data.game.state;

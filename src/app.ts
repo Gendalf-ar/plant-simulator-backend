@@ -7,6 +7,7 @@ import { parseSettings } from './contest.ts';
 import type { Contest } from './contest.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
+import { describeGarden } from './helps.ts';
 import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
 import { createLimit, getClientAddress } from './requestLimit.ts';
@@ -135,6 +136,17 @@ export const createApp = ({
     sendJson(res, 200, { revision });
   };
 
+  const describeFriends = (playerId: number) => {
+    const code = friends.getInviteCode(playerId);
+    return {
+      inviteUrl: code && getInviteUrl(code),
+      friends: friends.list(playerId),
+      gifts: friends.listGifts(playerId),
+      helps: friends.helps.list(playerId),
+      helpsLeft: friends.helps.getLeft(playerId),
+    };
+  };
+
   const handleFriends = (req: IncomingMessage, res: ServerResponse, friendshipId?: number) => {
     const { playerId, name } = authorize(req);
     friends.remember(playerId, name);
@@ -144,12 +156,28 @@ export const createApp = ({
     } else if (req.method !== 'GET') {
       throw new HttpError(405, 'method_not_allowed');
     }
-    const code = friends.getInviteCode(playerId);
-    sendJson(res, 200, {
-      inviteUrl: code && getInviteUrl(code),
-      friends: friends.list(playerId),
-      gifts: friends.listGifts(playerId),
-    });
+    sendJson(res, 200, describeFriends(playerId));
+  };
+
+  /** Сад друга: посмотреть и полить. Доступен только друзьям */
+  const handleVisit = (req: IncomingMessage, res: ServerResponse, friendshipId: number, action: string) => {
+    const { playerId } = authorize(req);
+    if (req.method !== (action === 'help' ? 'PUT' : 'GET')) throw new HttpError(405, 'method_not_allowed');
+    const friend = friends.getFriend(playerId, friendshipId);
+    const save = friend && saves.get(friend.playerId);
+    if (!save) throw new HttpError(404, 'not_found');
+    if (action === 'garden') {
+      const { level } = save.data.game.state.profile;
+      sendJson(res, 200, { name: friend.name, level, ...describeGarden(save, friends.helps.isWatered(friend.playerId, save.savedAt)) });
+      return;
+    }
+    const mine = saves.get(playerId);
+    const result = friends.helps.help(
+      { id: playerId, level: mine?.data.game.state.profile.level ?? 1 },
+      { id: friend.playerId, level: save.data.game.state.profile.level, plants: (save.data.plants.state.plants as unknown[]).length },
+      !!mine && fairness.isFair(playerId) && fairness.isFair(friend.playerId),
+    );
+    sendJson(res, 200, { result, ...describeFriends(playerId) });
   };
 
   const handleChannels = async (req: IncomingMessage, res: ServerResponse, name?: string) => {
@@ -263,6 +291,8 @@ export const createApp = ({
       if (adPath[3] && !adPath[1]) return handleAdImage(req, res, id!);
       if (!adPath[3]) return adPath[1] ? handleAdmin(req, res, id ?? null) : handleAds(req, res, id);
     }
+    const visitPath = /^\/api\/friends\/(\d{1,15})\/(garden|help)$/.exec(pathname);
+    if (visitPath) return handleVisit(req, res, Number(visitPath[1]), visitPath[2]);
     const friendsPath = /^\/api\/friends(?:\/(\d{1,15}))?$/.exec(pathname);
     if (friendsPath) return handleFriends(req, res, friendsPath[1] ? Number(friendsPath[1]) : undefined);
     if (!pathname.startsWith('/api/') && staticDir && (req.method === 'GET' || req.method === 'HEAD')) {

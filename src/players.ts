@@ -11,6 +11,10 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
     'DELETE FROM contest_attempts WHERE player_id = ?',
     'DELETE FROM hidden_names WHERE player_id = ?',
     'DELETE FROM friendships WHERE ? IN (inviter_id, friend_id)',
+    // Вторая сторона получит свои монеты за помощь, но уже без ссылки на игрока
+    'UPDATE helps SET host_id = -id WHERE host_id = ?',
+    'UPDATE helps SET guest_id = -id WHERE guest_id = ?',
+    'DELETE FROM helps WHERE guest_id < 0 AND host_id < 0 AND ? > 0',
     'DELETE FROM gifts WHERE player_id = ?',
     // Подарок пригласившему остаётся, но без ссылки на игрока. Иначе его можно было бы получать снова и снова
     'UPDATE gifts SET friend_id = -id WHERE friend_id = ?',
