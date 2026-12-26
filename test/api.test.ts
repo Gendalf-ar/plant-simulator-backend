@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { createApp } from '../src/app.ts';
+import { openSaves } from '../src/saves.ts';
+import { createInitData, verifyInitData } from '../src/telegram.ts';
+
+const TOKEN = '123456:test-token';
+const dir = mkdtempSync(join(tmpdir(), 'plant-server-'));
+const saves = openSaves(join(dir, 'db', 'game.db'));
+const server = createApp({ saves, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+let base = '';
+
+before(async () => {
+  mkdirSync(join(dir, 'dist', 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'dist', 'index.html'), '<html>игра</html>');
+  writeFileSync(join(dir, 'dist', 'assets', 'a.js'), 'let a');
+  writeFileSync(join(dir, 'secret.txt'), 'secret');
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(async () => {
+  server.closeAllConnections();
+  await new Promise((done) => server.close(done));
+  saves.close();
+  rmSync(dir, { recursive: true });
+});
+
+const login = (id: number) => createInitData({ id, first_name: 'Анна & <Ко>' }, TOKEN);
+const data = (coins: number) => ({
+  game: { state: { profile: { coins } }, version: 3 },
+  plants: { state: { plants: [] }, version: 0 },
+});
+const call = async (method: string, initData: string, body?: unknown) => {
+  const res = await fetch(`${base}/api/save`, {
+    method,
+    headers: { Authorization: `tma ${initData}` },
+    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json()) as any };
+};
+const put = (id: number, baseRevision: number, coins: number, device = 'phone') =>
+  call('PUT', login(id), { baseRevision, device, data: data(coins) });
+
+test('подпись Telegram: верная проходит, чужая, изменённая и старая – нет', () => {
+  const good = login(7);
+  assert.equal(verifyInitData(good, TOKEN), 7);
+  assert.equal(verifyInitData(good, 'other'), null);
+  assert.equal(verifyInitData(good.replace('%3A7%2C', '%3A8%2C'), TOKEN), null);
+  assert.equal(verifyInitData(`${good}&extra=1`, TOKEN), null);
+  assert.equal(verifyInitData('', TOKEN), null);
+  assert.equal(verifyInitData(good.replace(/hash=.*/, 'hash=zz'), TOKEN), null);
+  const day = 24 * 3600 * 1000;
+  assert.equal(verifyInitData(good, TOKEN, Date.now() + day + 5000), null);
+  assert.equal(verifyInitData(good, TOKEN, Date.now() - day), null);
+});
+
+test('без входа сохранения недоступны', async () => {
+  assert.equal((await fetch(`${base}/api/save`)).status, 401);
+  assert.equal((await call('GET', 'user=1&hash=0')).status, 401);
+  assert.equal((await call('PUT', 'x', { baseRevision: 0 })).status, 401);
+});
+
+test('сохранение и загрузка, у каждого игрока своё', async () => {
+  assert.deepEqual((await call('GET', login(1))).body, { save: null });
+  assert.deepEqual(await put(1, 0, 100), { status: 200, body: { revision: 1 } });
+  assert.deepEqual(await put(1, 1, 150), { status: 200, body: { revision: 2 } });
+  const { save } = (await call('GET', login(1))).body;
+  assert.equal(save.revision, 2);
+  assert.equal(save.device, 'phone');
+  assert.deepEqual(save.data, data(150));
+  assert.equal((await call('GET', login(2))).body.save, null);
+});
+
+test('устаревшая запись не затирает новую', async () => {
+  await put(3, 0, 1);
+  await put(3, 1, 2);
+  for (const stale of [0, 1, 9]) {
+    const res = await put(3, stale, 999, 'laptop');
+    assert.equal(res.status, 409);
+    assert.equal(res.body.save.revision, 2);
+    assert.deepEqual(res.body.save.data, data(2));
+  }
+  const results = await Promise.all([put(3, 2, 10), put(3, 2, 20), put(3, 2, 30)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409]);
+});
+
+test('испорченные и слишком большие данные отклоняются', async () => {
+  assert.equal((await call('PUT', login(4), '{')).status, 400);
+  for (const bad of [null, [], { baseRevision: -1, device: 'a', data: data(1) }, { baseRevision: 0, device: '', data: data(1) }, { baseRevision: 0, device: 'a', data: {} }, { baseRevision: 0, device: 'a', data: { ...data(1), plants: { state: {}, version: 0 } } }]) {
+    assert.equal((await call('PUT', login(4), JSON.stringify(bad))).status, 400);
+  }
+  assert.equal((await call('PUT', login(4), 'x'.repeat(600 * 1024))).status, 413);
+  assert.equal((await call('DELETE', login(4))).status, 405);
+  assert.equal((await call('GET', login(4))).body.save, null);
+});
+
+test('слишком частые запросы ограничиваются только у этого игрока', async () => {
+  let last = 0;
+  for (let i = 0; i < 121; i++) last = (await call('GET', login(5))).status;
+  assert.equal(last, 429);
+  assert.equal((await call('GET', login(6))).status, 200);
+});
+
+test('файлы игры: страницы, ассеты, чужие файлы закрыты', async () => {
+  for (const path of ['/', '/shop', '/profile?x=1']) {
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /игра/);
+  }
+  assert.match((await fetch(`${base}/assets/a.js`)).headers.get('cache-control') ?? '', /immutable/);
+  assert.equal((await fetch(`${base}/assets/none.js`)).status, 404);
+  assert.equal((await fetch(`${base}/api/none`)).status, 404);
+  // fetch сам убирает «..», поэтому путь отправляем как есть
+  for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%5csecret.txt', '/%00', '/%']) {
+    const status = await new Promise((done, fail) =>
+      request(base, { path }, (res) => { res.resume(); done(res.statusCode); }).on('error', fail).end()
+    );
+    assert.equal(status, 404, path);
+  }
+});
+
+test('CORS только для разрешённых сайтов', async () => {
+  const ask = (origin: string) => fetch(`${base}/api/save`, { method: 'OPTIONS', headers: { Origin: origin } });
+  const ok = await ask('https://game.example');
+  assert.equal(ok.status, 204);
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://game.example');
+  assert.equal((await ask('https://evil.example')).headers.get('access-control-allow-origin'), null);
+});
