@@ -4,7 +4,10 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
 import { createFairness } from '../src/fairness.ts';
+import { createChannelRewards } from '../src/channels.ts';
 import { createFriends } from '../src/friends.ts';
+import { createStats } from '../src/stats.ts';
+import { createAds } from '../src/ads.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -17,7 +20,7 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const server = createApp({ saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ stats: createStats(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 
 before(async () => {

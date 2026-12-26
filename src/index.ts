@@ -1,13 +1,16 @@
+import { createAds } from './ads.ts';
 import { createApp } from './app.ts';
 import { createBot } from './bot.ts';
+import { createChannelRewards, parseChannels } from './channels.ts';
 import { openDatabase } from './database.ts';
 import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
 import { createPlayerRemoval } from './players.ts';
 import { createReminders } from './reminders.ts';
 import { createSaves } from './saves.ts';
+import { createStats } from './stats.ts';
 
-const { BOT_TOKEN, PORT = '3000', HOST = '127.0.0.1', DB_FILE = 'data/game.db', STATIC_DIR, GAME_URL, ALLOWED_ORIGINS = '' } = process.env;
+const { BOT_TOKEN, PORT = '3000', HOST = '127.0.0.1', DB_FILE = 'data/game.db', STATIC_DIR, GAME_URL, ALLOWED_ORIGINS = '', CHANNELS = '', OWNER_ID = '' } = process.env;
 
 if (!BOT_TOKEN) {
   console.error('Не задан BOT_TOKEN. Скопируйте .env.example в .env и впишите токен от @BotFather');
@@ -23,12 +26,28 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const bot = createBot({ token: BOT_TOKEN, reminders, friends, gameUrl });
+const stats = createStats(db);
+const ownerId = Number(OWNER_ID) || undefined;
+const bot = createBot({
+  token: BOT_TOKEN,
+  reminders,
+  friends,
+  gameUrl,
+  channelNames: parseChannels(CHANNELS),
+  ownerId,
+  describeStats: stats.describe,
+});
 const server = createApp({
   saves,
   reminders,
   friends,
   fairness,
+  stats,
+  channelRewards: createChannelRewards(db),
+  ads: createAds(db),
+  ownerId,
+  getChannels: bot.getChannels,
+  isSubscribed: bot.isSubscribed,
   removePlayer: createPlayerRemoval(db),
   getInviteUrl: bot.getInviteUrl,
   botToken: BOT_TOKEN,

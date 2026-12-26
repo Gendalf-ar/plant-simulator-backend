@@ -30,6 +30,8 @@ services:
       BOT_TOKEN: ${BOT_TOKEN:?Впишите BOT_TOKEN в файл .env}
       GAME_URL: ${GAME_URL:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      CHANNELS: ${CHANNELS:-}
+      OWNER_ID: ${OWNER_ID:-}
     volumes:
       - data:/data
     ports:

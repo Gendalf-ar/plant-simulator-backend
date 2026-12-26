@@ -88,7 +88,7 @@ export const createFriends = (db: DatabaseSync) => {
   const countInviteGifts = db.prepare("SELECT count(*) AS n FROM gifts WHERE player_id = ? AND kind = 'invite'");
   const addGift = db.prepare('INSERT INTO gifts (player_id, friend_id, kind, coins) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
   const listGifts = db.prepare(
-    "SELECT g.id, g.kind, g.coins, coalesce(p.name, 'Игрок') AS name FROM gifts g LEFT JOIN players p ON p.player_id = g.friend_id WHERE g.player_id = ? ORDER BY g.id"
+    "SELECT g.id, g.kind, g.coins, coalesce(p.name, 'Игрок') AS name FROM gifts g LEFT JOIN players p ON p.player_id = g.friend_id WHERE g.player_id = ? AND g.kind IN ('welcome', 'invite') ORDER BY g.id"
   );
 
   /** Запоминает имя игрока, чтобы его видели друзья */

@@ -1,5 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { parseAd } from './ads.ts';
+import type { Ads } from './ads.ts';
+import type { Channel, ChannelRewards } from './channels.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
 import { isReminders } from './reminders.ts';
@@ -7,6 +10,7 @@ import type { Reminders } from './reminders.ts';
 import { createLimit, getClientAddress } from './requestLimit.ts';
 import { isSaveData } from './saves.ts';
 import type { Saves } from './saves.ts';
+import type { Stats } from './stats.ts';
 import { serveStatic } from './staticFiles.ts';
 import { verifyInitData } from './telegram.ts';
 
@@ -38,6 +42,14 @@ export interface AppOptions {
   reminders: Reminders;
   friends: Friends;
   fairness: Fairness;
+  stats: Stats;
+  channelRewards: ChannelRewards;
+  ads: Ads;
+  /** Номер владельца в Telegram: только он управляет рекламой */
+  ownerId?: number;
+  /** Каналы, подписку на которые бот может проверить */
+  getChannels?: () => Channel[];
+  isSubscribed?: (channel: string, playerId: number) => Promise<boolean>;
   /** Удаляет все данные игрока */
   removePlayer: (playerId: number) => void;
   /** Ссылка-приглашение или null, пока бот не на связи */
@@ -77,7 +89,10 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
   }
 };
 
-export const createApp = ({ saves, reminders, friends, fairness, removePlayer, getInviteUrl = () => null, botToken, staticDir, allowedOrigins = [] }: AppOptions) => {
+export const createApp = ({
+  saves, reminders, friends, fairness, stats, channelRewards, ads, ownerId, removePlayer, botToken, staticDir, allowedOrigins = [],
+  getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
+}: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
   const addressLimit = createLimit(ADDRESS_LIMIT);
 
@@ -94,6 +109,7 @@ export const createApp = ({ saves, reminders, friends, fairness, removePlayer, g
     const { playerId, name } = authorize(req);
     friends.remember(playerId, name);
     if (req.method === 'GET') {
+      stats.visit(playerId);
       sendJson(res, 200, { save: saves.get(playerId) });
       return;
     }
@@ -111,6 +127,7 @@ export const createApp = ({ saves, reminders, friends, fairness, removePlayer, g
     }
     reminders.plan(playerId, plan);
     const isFair = fairness.check(playerId, data);
+    if (isFair) stats.addHarvests(playerId, data.game.state.profile.totalHarvests);
     if (isFair && data.game.state.profile.totalHarvests >= 1) friends.rewardInviter(playerId);
     sendJson(res, 200, { revision });
   };
@@ -130,6 +147,62 @@ export const createApp = ({ saves, reminders, friends, fairness, removePlayer, g
       friends: friends.list(playerId),
       gifts: friends.listGifts(playerId),
     });
+  };
+
+  const handleChannels = async (req: IncomingMessage, res: ServerResponse, name?: string) => {
+    const { playerId } = authorize(req);
+    const channels = getChannels();
+    if (name !== undefined) {
+      if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
+      const channel = channels.find((c) => c.name === name);
+      if (!channel) throw new HttpError(404, 'not_found');
+      const subscribed = await isSubscribed(name, playerId).catch(() => {
+        throw new HttpError(503, 'telegram_unavailable');
+      });
+      if (subscribed) channelRewards.reward(playerId, name);
+    } else if (req.method !== 'GET') {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    sendJson(res, 200, { channels: channelRewards.list(playerId, channels) });
+  };
+
+  const handleAds = async (req: IncomingMessage, res: ServerResponse, id?: number) => {
+    const { playerId } = authorize(req);
+    if (id === undefined) {
+      if (req.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+      sendJson(res, 200, { ads: ads.listCurrent(), isOwner: playerId === ownerId });
+      return;
+    }
+    if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
+    const { event } = (await readJson(req)) ?? {};
+    if (event !== 'show' && event !== 'click') throw new HttpError(400, 'bad_event');
+    // Владелец проверяет свои объявления, и отчёт от этого меняться не должен
+    if (playerId !== ownerId) ads.count(id, event);
+    sendJson(res, 200, { ok: true });
+  };
+
+  // Картинки открыты всем: браузер загружает их без данных входа
+  const handleAdImage = (req: IncomingMessage, res: ServerResponse, id: number) => {
+    const image = req.method === 'GET' ? ads.getImage(id) : null;
+    if (!image) throw new HttpError(404, 'not_found');
+    res.writeHead(200, { 'Content-Type': image.type, 'Content-Length': image.data.length, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.end(image.data);
+  };
+
+  /** Управление рекламой. Остальным сервер отвечает так, будто этой страницы нет */
+  const handleAdmin = async (req: IncomingMessage, res: ServerResponse, id: number | null) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
+    if (req.method === 'PUT') {
+      const input = parseAd(await readJson(req));
+      if (!input) throw new HttpError(400, 'bad_ad');
+      if (!ads.save(id, input)) throw new HttpError(id === null ? 400 : 404, id === null ? 'too_many_ads' : 'not_found');
+    } else if (req.method === 'DELETE' && id !== null) {
+      ads.remove(id);
+    } else if (req.method !== 'GET' || id !== null) {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    sendJson(res, 200, { ads: ads.listAll() });
   };
 
   const handlePlayer = (req: IncomingMessage, res: ServerResponse) => {
@@ -160,6 +233,14 @@ export const createApp = ({ saves, reminders, friends, fairness, removePlayer, g
     if (pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (pathname === '/api/save') return handleSave(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
+    const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);
+    if (channelsPath) return handleChannels(req, res, channelsPath[1]);
+    const adPath = /^\/api\/(admin\/)?ads(?:\/(\d{1,15})(\/image)?)?$/.exec(pathname);
+    if (adPath) {
+      const id = adPath[2] ? Number(adPath[2]) : undefined;
+      if (adPath[3] && !adPath[1]) return handleAdImage(req, res, id!);
+      if (!adPath[3]) return adPath[1] ? handleAdmin(req, res, id ?? null) : handleAds(req, res, id);
+    }
     const friendsPath = /^\/api\/friends(?:\/(\d{1,15}))?$/.exec(pathname);
     if (friendsPath) return handleFriends(req, res, friendsPath[1] ? Number(friendsPath[1]) : undefined);
     if (!pathname.startsWith('/api/') && staticDir && (req.method === 'GET' || req.method === 'HEAD')) {

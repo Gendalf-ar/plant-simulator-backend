@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Channel } from './channels.ts';
 import type { Friends } from './friends.ts';
 import type { Reminders } from './reminders.ts';
 import { cleanName } from './telegram.ts';
@@ -8,12 +9,15 @@ const REMIND_EVERY_MS = 20_000;
 const RETRY_MS = 5000;
 /** Telegram разрешает ботам около 30 сообщений в секунду */
 const SEND_PAUSE_MS = 50;
+const CHECK_CHANNELS_EVERY_MS = 10 * 60_000;
 
 const PRIVACY_TEXT = `Что хранит игра:
 – номер и имя из Telegram, чтобы узнавать вас и показывать имя друзьям;
 – ваш сад: прогресс, растения и вещи;
 – список друзей и подарки;
-– время, когда созреет урожай, чтобы прислать напоминание.
+– время, когда созреет урожай, чтобы прислать напоминание;
+– первый и последний день в игре, чтобы считать, сколько людей играет;
+– отметка о награде за подписку на канал. Подписку игра проверяет, только когда вы сами нажмёте «Проверить».
 
 Телефон, переписку и контакты игра не видит. Другим компаниям данные не передаются.
 
@@ -26,6 +30,11 @@ export interface BotOptions {
   /** Адрес игры, обязательно https:// */
   gameUrl?: string;
   apiUrl?: string;
+  /** Каналы, за подписку на которые игра дарит монеты */
+  channelNames?: string[];
+  /** Номер владельца в Telegram: только ему бот отвечает на /stats */
+  ownerId?: number;
+  describeStats?: () => string;
 }
 
 interface Update {
@@ -53,7 +62,9 @@ export const describeHarvest = (count: number): string => {
   return `${count} растений созрели`;
 };
 
-export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https://api.telegram.org' }: BotOptions) => {
+export const createBot = ({
+  token, reminders, friends, gameUrl, apiUrl = 'https://api.telegram.org', channelNames = [], ownerId, describeStats,
+}: BotOptions) => {
   const stopping = new AbortController();
   const { signal } = stopping;
 
@@ -130,6 +141,10 @@ export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https:
       await send(id, `Привет! Это симулятор растений: сажайте, поливайте и собирайте урожай.${invite}\n\nЯ напишу, когда урожай созреет. Ночью не беспокою.`);
     } else if (command === '/on' || command === '/off') {
       await send(id, setReminders(id, command === '/on'), command === '/on');
+    } else if (command === '/stats' && id === ownerId && describeStats) {
+      await call('sendMessage', { chat_id: id, text: describeStats() });
+    } else if (command === '/id') {
+      await call('sendMessage', { chat_id: id, text: `Ваш номер в Telegram: ${id}` });
     } else if (command === '/privacy') {
       await call('sendMessage', { chat_id: id, text: PRIVACY_TEXT });
     } else {
@@ -147,8 +162,37 @@ export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https:
   const pause = (ms: number) => sleep(ms, undefined, { signal }).catch(() => {});
 
   let username = '';
+  let botId = 0;
+  const getStatus = async (channel: string, userId: number) =>
+    call<{ status: string; is_member?: boolean }>('getChatMember', { chat_id: `@${channel}`, user_id: userId });
+
+  let channels: Channel[] = [];
+  let problems = '';
+  /** Показываем в игре только те каналы, где бот – администратор: иначе подписку не проверить */
+  const checkChannels = async () => {
+    const found: Channel[] = [];
+    const failed: string[] = [];
+    for (const name of channelNames) {
+      try {
+        const { title } = await call<{ title: string }>('getChat', { chat_id: `@${name}` });
+        if ((await getStatus(name, botId)).status === 'administrator') found.push({ name, title });
+        else failed.push(`@${name}: сделайте бота администратором`);
+      } catch (error) {
+        const known = channels.find((c) => c.name === name);
+        // Обрыв связи – не повод прятать задание
+        if (known && !(error instanceof TelegramError)) found.push(known);
+        else failed.push(`@${name}: ${describeError(error)}`);
+      }
+    }
+    channels = found;
+    if (failed.join() !== problems) {
+      problems = failed.join();
+      if (problems) console.warn(`Задание с каналом скрыто. ${failed.join('; ')}`);
+    }
+  };
+
   const setUp = async () => {
-    username = (await call<{ username: string }>('getMe')).username;
+    ({ username, id: botId } = await call<{ username: string; id: number }>('getMe'));
     await call('setMyCommands', {
       commands: [
         { command: 'start', description: 'Открыть игру' },
@@ -224,16 +268,30 @@ export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https:
     }
   };
 
+  const channelLoop = async () => {
+    while (!signal.aborted && channelNames.length) {
+      if (botId) await checkChannels();
+      await pause(botId ? CHECK_CHANNELS_EVERY_MS : RETRY_MS);
+    }
+  };
+
   let work: Promise<unknown> = Promise.resolve();
   return {
     start() {
-      work = Promise.all([poll(), remindLoop()]);
+      work = Promise.all([poll(), remindLoop(), channelLoop()]);
     },
     async stop() {
       stopping.abort();
       await work;
     },
     remind,
+    checkChannels,
+    getChannels: () => channels,
+    /** Спрашивает Telegram, подписан ли игрок. Если ответа нет, бросает ошибку */
+    async isSubscribed(channel: string, playerId: number): Promise<boolean> {
+      const { status, is_member } = await getStatus(channel, playerId);
+      return ['creator', 'administrator', 'member'].includes(status) || (status === 'restricted' && is_member === true);
+    },
     getInviteUrl: (code: string) => (username ? `https://t.me/${username}?start=f_${code}` : null),
   };
 };
