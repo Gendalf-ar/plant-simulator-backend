@@ -7,7 +7,7 @@ const HOUR_MS = 3600 * 1000;
 const HARVESTS_PER_HOUR = 250;
 const HARVESTS_AT_ONCE = 60;
 /** Лучший урожай, отжатый в розин, приносит меньше, а запас покрывает награды и продажу всего оборудования */
-const COINS_PER_HARVEST = 100_000;
+const COINS_PER_HARVEST = 150_000;
 const SPARE_COINS = 500_000;
 const EXP_PER_HARVEST = 1000;
 const SPARE_EXP = 60_000;
