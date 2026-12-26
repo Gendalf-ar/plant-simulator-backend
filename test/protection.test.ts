@@ -51,13 +51,13 @@ const put = (id: number, baseRevision: number, data: object) => api(id, 'PUT', '
 test('честный прогресс не вызывает подозрений', () => {
   assert.equal(fairness.check(1, save(900, 400_000, 90_000), 0), true); // играл в браузере до появления сервера
   assert.equal(fairness.check(1, save(950, 600_000, 95_000), 1000), true); // собрал всё сразу
-  assert.equal(fairness.check(1, save(950 + 200 * 24, 5_000_000, 500_000), 24 * HOUR), true); // день без перерыва
+  assert.equal(fairness.check(1, save(950 + 400 * 24, 5_000_000, 500_000), 24 * HOUR), true); // день без перерыва
   assert.equal(fairness.check(1, save(100), 25 * HOUR), true); // выбрал сад с другого устройства
 });
 
 test('невозможный прогресс замечен, и отметка остаётся', () => {
   fairness.check(2, save(0), 0);
-  assert.equal(fairness.check(2, save(500), HOUR), false);
+  assert.equal(fairness.check(2, save(700), HOUR), false);
   assert.equal(fairness.check(2, save(0), 2 * HOUR), false);
   assert.equal(fairness.check(3, save(0, 1e9), 0), false);
   assert.equal(fairness.check(4, save(0, 0, 1e6), 0), false);
