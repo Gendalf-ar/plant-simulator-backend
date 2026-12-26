@@ -2,6 +2,7 @@ import { createAds } from './ads.ts';
 import { createApp } from './app.ts';
 import { createBot } from './bot.ts';
 import { createChannelRewards, parseChannels } from './channels.ts';
+import { createContest } from './contest.ts';
 import { openDatabase } from './database.ts';
 import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
@@ -45,6 +46,7 @@ const server = createApp({
   stats,
   channelRewards: createChannelRewards(db),
   ads: createAds(db),
+  contest: createContest(db),
   ownerId,
   getChannels: bot.getChannels,
   isSubscribed: bot.isSubscribed,

@@ -9,6 +9,7 @@ import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createChannelRewards } from '../src/channels.ts';
+import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
 import { createStats } from '../src/stats.ts';
 import { createAds } from '../src/ads.ts';
@@ -23,7 +24,7 @@ const db = openDatabase(join(dir, 'db', 'game.db'));
 const reminders = createReminders(db);
 const saves = createSaves(db);
 const friends = createFriends(db);
-const server = createApp({ stats: createStats(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness: createFairness(db), removePlayer: createPlayerRemoval(db), getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+const server = createApp({ stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness: createFairness(db), removePlayer: createPlayerRemoval(db), getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
 let base = '';
 
 before(async () => {

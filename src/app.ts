@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseAd } from './ads.ts';
 import type { Ads } from './ads.ts';
 import type { Channel, ChannelRewards } from './channels.ts';
+import { parseSettings } from './contest.ts';
+import type { Contest } from './contest.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
 import { isReminders } from './reminders.ts';
@@ -45,6 +47,7 @@ export interface AppOptions {
   stats: Stats;
   channelRewards: ChannelRewards;
   ads: Ads;
+  contest: Contest;
   /** Номер владельца в Telegram: только он управляет рекламой */
   ownerId?: number;
   /** Каналы, подписку на которые бот может проверить */
@@ -90,7 +93,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, ownerId, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, ownerId, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -181,6 +184,24 @@ export const createApp = ({
     sendJson(res, 200, { ok: true });
   };
 
+  const handleContest = async (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId, name } = authorize(req);
+    friends.remember(playerId, name);
+    if (req.method === 'PUT') {
+      const { hidden, settings } = (await readJson(req)) ?? {};
+      if (typeof hidden === 'boolean') {
+        contest.setHidden(playerId, hidden);
+      } else {
+        const parsed = parseSettings(settings);
+        if (!parsed) throw new HttpError(400, 'bad_settings');
+        if (!contest.press(playerId, parsed)) throw new HttpError(403, 'no_attempts');
+      }
+    } else if (req.method !== 'GET') {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    sendJson(res, 200, contest.describe(playerId));
+  };
+
   // Картинки открыты всем: браузер загружает их без данных входа
   const handleAdImage = (req: IncomingMessage, res: ServerResponse, id: number) => {
     const image = req.method === 'GET' ? ads.getImage(id) : null;
@@ -232,6 +253,7 @@ export const createApp = ({
 
     if (pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (pathname === '/api/save') return handleSave(req, res);
+    if (pathname === '/api/contest') return handleContest(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);
     if (channelsPath) return handleChannels(req, res, channelsPath[1]);

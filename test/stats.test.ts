@@ -7,6 +7,7 @@ import { createBot } from '../src/bot.ts';
 import { createChannelRewards, parseChannels } from '../src/channels.ts';
 import { openDatabase } from '../src/database.ts';
 import { createFairness } from '../src/fairness.ts';
+import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createReminders } from '../src/reminders.ts';
@@ -53,6 +54,7 @@ test('игроки, возвращения и урожаи считаются п
   has(7, '1. tomato-cherry: 2\n2. cactus-echinopsis: 1');
 
   createFriends(db);
+  createContest(db);
   createFairness(db);
   createReminders(db);
   createPlayerRemoval(db)(1);
@@ -109,7 +111,7 @@ before(async () => {
   });
   const stats = createStats(db);
   server = createApp({
-    saves, friends, reminders, stats, fairness: createFairness(db), channelRewards: createChannelRewards(db), ads: createAds(db),
+    saves, friends, reminders, stats, fairness: createFairness(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db),
     removePlayer: createPlayerRemoval(db), getChannels: bot.getChannels, isSubscribed: bot.isSubscribed, botToken: TOKEN,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

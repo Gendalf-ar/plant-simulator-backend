@@ -72,6 +72,8 @@ Telegram открывает игры только по `https://`, поэтом�
 | `DELETE /api/friends/<id>` | то же, уже без этого друга |
 | `DELETE /api/me` | `{ ok: true }`, все данные игрока удалены |
 | `PUT /api/save` с `{ baseRevision, device, data, reminders }` | `{ revision }` или `409` и `{ save }`, если на сервере есть запись новее |
+| `GET /api/contest` | турнир недели: сырьё, мои попытки, первые десять мест, мои призы |
+| `PUT /api/contest` с `{ settings }` или `{ hidden }` | то же. Отжим считает сервер, `403` – попытки кончились |
 
 ## Защита от накрутки
 

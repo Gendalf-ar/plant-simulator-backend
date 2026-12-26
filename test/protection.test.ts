@@ -5,6 +5,7 @@ import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createChannelRewards } from '../src/channels.ts';
+import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
 import { createStats } from '../src/stats.ts';
 import { createAds } from '../src/ads.ts';
@@ -20,7 +21,7 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const server = createApp({ stats: createStats(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 
 before(async () => {
