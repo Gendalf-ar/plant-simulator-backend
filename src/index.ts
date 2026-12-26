@@ -4,6 +4,7 @@ import { createBot } from './bot.ts';
 import { createChannelRewards, parseChannels } from './channels.ts';
 import { createContest } from './contest.ts';
 import { openDatabase } from './database.ts';
+import { createDevMode } from './devMode.ts';
 import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
 import { createPlayerRemoval } from './players.ts';
@@ -46,6 +47,7 @@ const server = createApp({
   stats,
   channelRewards: createChannelRewards(db),
   ads: createAds(db),
+  devMode: createDevMode(db, saves),
   contest: createContest(db),
   ownerId,
   getChannels: bot.getChannels,

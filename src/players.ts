@@ -2,9 +2,12 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** Удаляет всё, что сервер знает об игроке. Вызывается после создания остальных таблиц */
 export const createPlayerRemoval = (db: DatabaseSync) => {
+  // Режим разработчика есть не у каждого сервера
+  db.exec('CREATE TABLE IF NOT EXISTS dev_saves (player_id INTEGER PRIMARY KEY, data TEXT NOT NULL) STRICT');
   const statements = [
     'DELETE FROM saves WHERE player_id = ?',
     'DELETE FROM fairness WHERE player_id = ?',
+    'DELETE FROM dev_saves WHERE player_id = ?',
     'DELETE FROM allowance WHERE player_id = ?',
     'DELETE FROM visits WHERE player_id = ?',
     'DELETE FROM reminders WHERE player_id = ?',

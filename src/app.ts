@@ -5,6 +5,7 @@ import type { Ads } from './ads.ts';
 import type { Channel, ChannelRewards } from './channels.ts';
 import { parseSettings } from './contest.ts';
 import type { Contest } from './contest.ts';
+import type { DevMode } from './devMode.ts';
 import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
@@ -50,7 +51,9 @@ export interface AppOptions {
   channelRewards: ChannelRewards;
   ads: Ads;
   contest: Contest;
-  /** Номер владельца в Telegram: только он управляет рекламой */
+  /** Режим разработчика для владельца */
+  devMode?: DevMode;
+  /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
   ownerId?: number;
   /** Каналы, подписку на которые бот может проверить */
   getChannels?: () => Channel[];
@@ -95,7 +98,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, ownerId, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -132,7 +135,8 @@ export const createApp = ({
       sendJson(res, 409, { save: previous, now: Date.now() });
       return;
     }
-    const verdict = fairness.check(playerId, data, previous?.data ?? null);
+    const isDev = playerId === ownerId && !!devMode?.covers(playerId, data);
+    const verdict = isDev ? 'suspicious' : fairness.check(playerId, data, previous?.data ?? null);
     if (verdict === 'refused') {
       sendJson(res, 422, { save: previous, now: Date.now() });
       return;
@@ -266,6 +270,15 @@ export const createApp = ({
     sendJson(res, 200, { ads: ads.listAll() });
   };
 
+  /** Включение и выключение режима разработчика. Остальным сервер отвечает так, будто его нет */
+  const handleDevMode = (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId || !devMode) throw new HttpError(404, 'not_found');
+    if (req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'method_not_allowed');
+    const isDone = req.method === 'PUT' ? devMode.start(playerId) : devMode.stop(playerId);
+    sendJson(res, isDone ? 200 : 409, { save: saves.get(playerId), now: Date.now() });
+  };
+
   const handlePlayer = (req: IncomingMessage, res: ServerResponse) => {
     const { playerId } = authorize(req);
     if (req.method !== 'DELETE') throw new HttpError(405, 'method_not_allowed');
@@ -294,6 +307,7 @@ export const createApp = ({
     if (pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (pathname === '/api/save') return handleSave(req, res);
     if (pathname === '/api/contest') return handleContest(req, res);
+    if (pathname === '/api/admin/dev') return handleDevMode(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);
     if (channelsPath) return handleChannels(req, res, channelsPath[1]);
