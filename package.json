@@ -8,6 +8,8 @@
     "start": "node --env-file-if-exists=.env src/index.ts",
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
     "dev-link": "node --env-file-if-exists=.env scripts/dev-link.ts",
+    "backup": "node --env-file-if-exists=.env scripts/backup.ts",
+    "restore": "node --env-file-if-exists=.env scripts/restore.ts",
     "test": "node --test",
     "typecheck": "tsc"
   },

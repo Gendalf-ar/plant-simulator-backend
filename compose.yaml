@@ -1,0 +1,88 @@
+# Запуск на домашнем компьютере или VPS. Настройки лежат в .env, инструкция – в deploy/README.md
+name: plant-game
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-build: &build
+  context: .
+  additional_contexts:
+    game-src: ${GAME_DIR:-../plant-simulator-frontend}
+
+services:
+  app:
+    <<: *common
+    build: *build
+    init: true
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?Впишите BOT_TOKEN в файл .env}
+      GAME_URL: ${GAME_URL:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+    volumes:
+      - data:/data
+    ports:
+      # Только для проверки на самом компьютере: из сети этот порт недоступен
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+
+  # Копия сохранений раз в сутки
+  backup:
+    <<: *common
+    build: *build
+    init: true
+    command: ["node", "scripts/backup.ts", "--daily"]
+    environment:
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - data:/data
+      - ${BACKUP_DIR:-./backups}:/backups
+    healthcheck:
+      test: ["CMD", "node", "scripts/backup.ts", "--check"]
+      interval: 10m
+      timeout: 10s
+      start_period: 1m
+    depends_on:
+      app: { condition: service_healthy }
+
+  # Домашний компьютер: адрес https://….ts.net без домена и настройки роутера
+  tailscale:
+    <<: *common
+    profiles: [tailscale]
+    image: tailscale/tailscale:stable
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: ${TS_HOSTNAME:-plant-game}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+      TS_ACCEPT_DNS: "false"
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./deploy/tailscale:/config:ro
+    depends_on:
+      app: { condition: service_healthy }
+
+  # VPS или «белый» IP со своим доменом: сертификат Caddy получает сам
+  caddy:
+    <<: *common
+    profiles: [caddy]
+    image: caddy:2
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:-localhost}", "--to", "app:3000"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - caddy:/data
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  data:
+  tailscale:
+  caddy:
