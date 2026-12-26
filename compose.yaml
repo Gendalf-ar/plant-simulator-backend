@@ -7,6 +7,15 @@ x-common: &common
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
 
+# Взломанная программа не должна менять образ, получать права и занимать всю память
+x-locked: &locked
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 100
+
 x-build: &build
   context: .
   additional_contexts:
@@ -14,7 +23,7 @@ x-build: &build
 
 services:
   app:
-    <<: *common
+    <<: [*common, *locked]
     build: *build
     init: true
     environment:
@@ -34,7 +43,7 @@ services:
 
   # Копия сохранений раз в сутки
   backup:
-    <<: *common
+    <<: [*common, *locked]
     build: *build
     init: true
     command: ["node", "scripts/backup.ts", "--daily"]
@@ -56,6 +65,8 @@ services:
     <<: *common
     profiles: [tailscale]
     image: tailscale/tailscale:stable
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_AUTH_ONCE: "true"

@@ -84,7 +84,6 @@ export const serveStatic = async (root: string, pathname: string, req: IncomingM
     ...(canCompress && { Vary: 'Accept-Encoding' }),
     // В именах файлов из assets есть хеш содержимого, остальные проверяются при каждом открытии
     'Cache-Control': decoded.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'X-Content-Type-Options': 'nosniff',
   });
   if (req.method === 'HEAD') res.end();
   else if (body) res.end(body);

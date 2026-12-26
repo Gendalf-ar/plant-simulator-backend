@@ -1,7 +1,9 @@
 import { createApp } from './app.ts';
 import { createBot } from './bot.ts';
 import { openDatabase } from './database.ts';
+import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
+import { createPlayerRemoval } from './players.ts';
 import { createReminders } from './reminders.ts';
 import { createSaves } from './saves.ts';
 
@@ -20,11 +22,14 @@ const db = openDatabase(DB_FILE);
 const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
+const fairness = createFairness(db);
 const bot = createBot({ token: BOT_TOKEN, reminders, friends, gameUrl });
 const server = createApp({
   saves,
   reminders,
   friends,
+  fairness,
+  removePlayer: createPlayerRemoval(db),
   getInviteUrl: bot.getInviteUrl,
   botToken: BOT_TOKEN,
   staticDir: STATIC_DIR || undefined,

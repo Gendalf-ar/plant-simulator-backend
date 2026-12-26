@@ -6,9 +6,16 @@ interface StoredState<T = Record<string, unknown>> {
   version: number;
 }
 
-/** Сервер не разбирает прогресс, только хранит его. Друзьям показывает уровень и урожаи */
+export interface Profile {
+  coins: number;
+  experience: number;
+  level: number;
+  totalHarvests: number;
+}
+
+/** Из прогресса сервер читает только профиль, остальное хранит как есть */
 export interface SaveData {
-  game: StoredState<{ profile: Record<string, unknown> }>;
+  game: StoredState<{ profile: Profile }>;
   plants: StoredState;
 }
 
@@ -24,15 +31,26 @@ export interface Save {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Больше не бывает. Заодно числа остаются точными */
+const MAX_NUMBER = 1e12;
+/** Мест в самом большом боксе 16, запас – на будущее */
+const MAX_PLANTS = 200;
+
+const isAmount = (value: unknown) => typeof value === 'number' && value >= 0 && value <= MAX_NUMBER;
+
+const isProfile = (value: unknown): value is Profile =>
+  isObject(value) && [value.coins, value.experience, value.level, value.totalHarvests].every(isAmount);
+
 const isStoredState = (value: unknown): value is StoredState =>
   isObject(value) && isObject(value.state) && Number.isInteger(value.version);
 
 export const isSaveData = (value: unknown): value is SaveData =>
   isObject(value) &&
   isStoredState(value.game) &&
-  isObject(value.game.state.profile) &&
+  isProfile(value.game.state.profile) &&
   isStoredState(value.plants) &&
-  Array.isArray(value.plants.state.plants);
+  Array.isArray(value.plants.state.plants) &&
+  value.plants.state.plants.length <= MAX_PLANTS;
 
 export const createSaves = (db: DatabaseSync) => {
   db.exec(`

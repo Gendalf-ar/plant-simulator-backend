@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
+import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
+import { createPlayerRemoval } from '../src/players.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
 import { createInitData, verifyInitData } from '../src/telegram.ts';
@@ -18,7 +20,7 @@ const db = openDatabase(join(dir, 'db', 'game.db'));
 const reminders = createReminders(db);
 const saves = createSaves(db);
 const friends = createFriends(db);
-const server = createApp({ saves, reminders, friends, getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+const server = createApp({ saves, reminders, friends, fairness: createFairness(db), removePlayer: createPlayerRemoval(db), getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
 let base = '';
 
 before(async () => {
@@ -38,7 +40,7 @@ after(async () => {
 
 const login = (id: number) => createInitData({ id, first_name: 'Анна & <Ко>' }, TOKEN);
 const data = (coins: number) => ({
-  game: { state: { profile: { coins } }, version: 3 },
+  game: { state: { profile: { coins, experience: 0, level: 1, totalHarvests: 0 } }, version: 3 },
   plants: { state: { plants: [] }, version: 0 },
 });
 const call = async (method: string, initData: string, body?: unknown) => {
@@ -117,10 +119,10 @@ test('друзья: приглашение, подарки обоим один �
     const res = await fetch(`${base}/api/friends${path}`, { method, headers: { Authorization: `tma ${createInitData({ id, first_name: `И${id}` }, TOKEN)}` } });
     return { status: res.status, body: (await res.json()) as any };
   };
-  const save = (id: number, baseRevision: number, totalHarvests: unknown, level: unknown = 4) =>
+  const save = (id: number, baseRevision: number, totalHarvests: number, level = 4) =>
     call('PUT', createInitData({ id, first_name: `И${id}` }, TOKEN), {
       baseRevision, device: 'a',
-      data: { game: { state: { profile: { totalHarvests, level } }, version: 3 }, plants: { state: { plants: [] }, version: 0 } },
+      data: { game: { state: { profile: { coins: 0, experience: 0, totalHarvests, level } }, version: 3 }, plants: { state: { plants: [] }, version: 0 } },
     });
   assert.equal((await fetch(`${base}/api/friends`)).status, 401);
   const mine = (await api(20)).body;
@@ -146,9 +148,9 @@ test('друзья: приглашение, подарки обоим один �
   assert.equal(JSON.stringify((await api(20)).body).includes('"21"'), false);
 
   // Давний игрок дружит, но подарков за него нет
-  await save(22, 0, 5, 'взлом');
+  await save(22, 0, 5);
   assert.equal((friends.accept(22, 'И22', code) as any).isNew, false);
-  await save(22, 1, 6, { a: 1 });
+  await save(22, 1, 6, 0);
   assert.deepEqual((await api(22)).body.gifts, []);
   assert.equal((await api(20)).body.gifts.length, 1);
   assert.deepEqual((await api(20)).body.friends.map((f: any) => f.level), [4, 1]);
@@ -173,7 +175,9 @@ test('друзья: приглашение, подарки обоим один �
 
 test('испорченные и слишком большие данные отклоняются', async () => {
   assert.equal((await call('PUT', login(4), '{')).status, 400);
-  for (const bad of [null, [], { baseRevision: -1, device: 'a', data: data(1) }, { baseRevision: 0, device: '', data: data(1) }, { baseRevision: 0, device: 'a', data: {} }, { baseRevision: 0, device: 'a', data: { ...data(1), plants: { state: {}, version: 0 } } }]) {
+  for (const bad of [null, [], { baseRevision: -1, device: 'a', data: data(1) }, { baseRevision: 0, device: '', data: data(1) }, { baseRevision: 0, device: 'a', data: {} }, { baseRevision: 0, device: 'a', data: { ...data(1), plants: { state: {}, version: 0 } } },
+    ...[-1, null, '5', 1e13].map((coins) => ({ baseRevision: 0, device: 'a', data: data(coins as number) })),
+    { baseRevision: 0, device: 'a', data: { ...data(1), plants: { state: { plants: Array(201).fill({}) }, version: 0 } } }]) {
     assert.equal((await call('PUT', login(4), JSON.stringify(bad))).status, 400);
   }
   assert.equal((await call('PUT', login(4), 'x'.repeat(600 * 1024))).status, 413);

@@ -9,6 +9,16 @@ const RETRY_MS = 5000;
 /** Telegram разрешает ботам около 30 сообщений в секунду */
 const SEND_PAUSE_MS = 50;
 
+const PRIVACY_TEXT = `Что хранит игра:
+– номер и имя из Telegram, чтобы узнавать вас и показывать имя друзьям;
+– ваш сад: прогресс, растения и вещи;
+– список друзей и подарки;
+– время, когда созреет урожай, чтобы прислать напоминание.
+
+Телефон, переписку и контакты игра не видит. Другим компаниям данные не передаются.
+
+Удалить всё можно в игре: «Профиль», кнопка «Удалить мои данные». Из резервных копий они исчезнут в течение двух недель.`;
+
 export interface BotOptions {
   token: string;
   reminders: Reminders;
@@ -120,10 +130,12 @@ export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https:
       await send(id, `Привет! Это симулятор растений: сажайте, поливайте и собирайте урожай.${invite}\n\nЯ напишу, когда урожай созреет. Ночью не беспокою.`);
     } else if (command === '/on' || command === '/off') {
       await send(id, setReminders(id, command === '/on'), command === '/on');
+    } else if (command === '/privacy') {
+      await call('sendMessage', { chat_id: id, text: PRIVACY_TEXT });
     } else {
       await call('sendMessage', {
         chat_id: id,
-        text: 'Команды:\n/start – открыть игру\n/on – включить напоминания\n/off – выключить напоминания',
+        text: 'Команды:\n/start – открыть игру\n/on – включить напоминания\n/off – выключить напоминания\n/privacy – какие данные хранятся',
         ...(gameUrl && { reply_markup: { inline_keyboard: playRow } }),
       });
     }
@@ -142,6 +154,7 @@ export const createBot = ({ token, reminders, friends, gameUrl, apiUrl = 'https:
         { command: 'start', description: 'Открыть игру' },
         { command: 'on', description: 'Включить напоминания' },
         { command: 'off', description: 'Выключить напоминания' },
+        { command: 'privacy', description: 'Какие данные хранятся' },
       ],
     });
     if (gameUrl) await call('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Играть', web_app: { url: gameUrl } } });

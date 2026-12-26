@@ -1,0 +1,27 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+/** Удаляет всё, что сервер знает об игроке. Вызывается после создания остальных таблиц */
+export const createPlayerRemoval = (db: DatabaseSync) => {
+  const statements = [
+    'DELETE FROM saves WHERE player_id = ?',
+    'DELETE FROM fairness WHERE player_id = ?',
+    'DELETE FROM reminders WHERE player_id = ?',
+    'DELETE FROM subscribers WHERE player_id = ?',
+    'DELETE FROM friendships WHERE ? IN (inviter_id, friend_id)',
+    'DELETE FROM gifts WHERE player_id = ?',
+    // Подарок пригласившему остаётся, но без ссылки на игрока. Иначе его можно было бы получать снова и снова
+    'UPDATE gifts SET friend_id = -id WHERE friend_id = ?',
+    'DELETE FROM players WHERE player_id = ?',
+  ].map((sql) => db.prepare(sql));
+
+  return (playerId: number) => {
+    db.exec('BEGIN');
+    try {
+      for (const statement of statements) statement.run(playerId);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+};

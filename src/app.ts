@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
 import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
+import { createLimit, getClientAddress } from './requestLimit.ts';
 import { isSaveData } from './saves.ts';
 import type { Saves } from './saves.ts';
 import { serveStatic } from './staticFiles.ts';
@@ -11,11 +13,33 @@ import { verifyInitData } from './telegram.ts';
 const MAX_BODY_BYTES = 512 * 1024;
 /** Запросов в минуту от одного игрока */
 const RATE_LIMIT = 120;
+/** Запросов в минуту с одного адреса. Много, потому что у мобильного оператора один адрес на сотни игроков */
+const ADDRESS_LIMIT = 3000;
+
+const SECURITY_HEADERS = {
+  // Игра берёт всё со своего адреса. Встраивать её может только Telegram
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+  ].join('; '),
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+};
 
 export interface AppOptions {
   saves: Saves;
   reminders: Reminders;
   friends: Friends;
+  fairness: Fairness;
+  /** Удаляет все данные игрока */
+  removePlayer: (playerId: number) => void;
   /** Ссылка-приглашение или null, пока бот не на связи */
   getInviteUrl?: (code: string) => string | null;
   botToken: string;
@@ -53,25 +77,22 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
   }
 };
 
-export const createApp = ({ saves, reminders, friends, getInviteUrl = () => null, botToken, staticDir, allowedOrigins = [] }: AppOptions) => {
-  let requests = new Map<number, number>();
-  const resetLimits = setInterval(() => { requests = new Map(); }, 60_000);
-  resetLimits.unref();
+export const createApp = ({ saves, reminders, friends, fairness, removePlayer, getInviteUrl = () => null, botToken, staticDir, allowedOrigins = [] }: AppOptions) => {
+  const playerLimit = createLimit(RATE_LIMIT);
+  const addressLimit = createLimit(ADDRESS_LIMIT);
 
-  const authorize = (req: IncomingMessage): number => {
+  const authorize = (req: IncomingMessage) => {
     const [scheme, initData] = (req.headers.authorization ?? '').split(/ (.*)/s);
     const user = scheme === 'tma' && initData ? verifyInitData(initData, botToken) : null;
     if (!user) throw new HttpError(401, 'unauthorized');
     const playerId = user.id;
-    const count = (requests.get(playerId) ?? 0) + 1;
-    requests.set(playerId, count);
-    if (count > RATE_LIMIT) throw new HttpError(429, 'too_many_requests');
-    friends.remember(playerId, user.name);
-    return playerId;
+    if (!playerLimit.allow(playerId)) throw new HttpError(429, 'too_many_requests');
+    return { playerId, name: user.name };
   };
 
   const handleSave = async (req: IncomingMessage, res: ServerResponse) => {
-    const playerId = authorize(req);
+    const { playerId, name } = authorize(req);
+    friends.remember(playerId, name);
     if (req.method === 'GET') {
       sendJson(res, 200, { save: saves.get(playerId) });
       return;
@@ -89,12 +110,14 @@ export const createApp = ({ saves, reminders, friends, getInviteUrl = () => null
       return;
     }
     reminders.plan(playerId, plan);
-    if (Number(data.game.state.profile.totalHarvests) >= 1) friends.rewardInviter(playerId);
+    const isFair = fairness.check(playerId, data);
+    if (isFair && data.game.state.profile.totalHarvests >= 1) friends.rewardInviter(playerId);
     sendJson(res, 200, { revision });
   };
 
   const handleFriends = (req: IncomingMessage, res: ServerResponse, friendshipId?: number) => {
-    const playerId = authorize(req);
+    const { playerId, name } = authorize(req);
+    friends.remember(playerId, name);
     if (friendshipId !== undefined) {
       if (req.method !== 'DELETE') throw new HttpError(405, 'method_not_allowed');
       if (!friends.remove(playerId, friendshipId)) throw new HttpError(404, 'not_found');
@@ -109,8 +132,17 @@ export const createApp = ({ saves, reminders, friends, getInviteUrl = () => null
     });
   };
 
+  const handlePlayer = (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (req.method !== 'DELETE') throw new HttpError(405, 'method_not_allowed');
+    removePlayer(playerId);
+    sendJson(res, 200, { ok: true });
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const pathname = (req.url ?? '/').split('?')[0];
+    for (const [header, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(header, value);
+    if (pathname !== '/api/health' && !addressLimit.allow(getClientAddress(req))) throw new HttpError(429, 'too_many_requests');
     const origin = req.headers.origin;
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
@@ -127,6 +159,7 @@ export const createApp = ({ saves, reminders, friends, getInviteUrl = () => null
 
     if (pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (pathname === '/api/save') return handleSave(req, res);
+    if (pathname === '/api/me') return handlePlayer(req, res);
     const friendsPath = /^\/api\/friends(?:\/(\d{1,15}))?$/.exec(pathname);
     if (friendsPath) return handleFriends(req, res, friendsPath[1] ? Number(friendsPath[1]) : undefined);
     if (!pathname.startsWith('/api/') && staticDir && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -143,6 +176,13 @@ export const createApp = ({ saves, reminders, friends, getInviteUrl = () => null
       else sendJson(res, known ? error.status : 500, { error: known ? error.message : 'internal' });
     });
   });
-  server.on('close', () => clearInterval(resetLimits));
+  // Медленные и брошенные соединения не должны занимать сервер
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 60_000;
+  server.maxConnections = 1000;
+  server.on('close', () => {
+    playerLimit.stop();
+    addressLimit.stop();
+  });
   return server;
 };
