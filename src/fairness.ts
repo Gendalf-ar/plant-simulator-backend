@@ -37,7 +37,7 @@ const TOP_LEVEL = 22;
  */
 const getHourly = (level: number) => {
   const square = Math.min(level, TOP_LEVEL) ** 2;
-  return { harvests: 40 + 1.5 * square, coins: 2000 + 1000 * square, exp: 500 + 38 * square };
+  return { harvests: 40 + 1.5 * square, coins: 2000 + 1300 * square, exp: 500 + 38 * square };
 };
 /** Запас на подарки, достижения и первые минуты игры */
 const SPARE = { harvests: 60, coins: 60_000, exp: 8000 };
