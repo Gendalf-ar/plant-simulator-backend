@@ -19,6 +19,11 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+const IMAGES = new Set(['.svg', '.png', '.jpg', '.webp', '.ico']);
+/** Час телефон берёт картинку из памяти. Потом ещё неделю показывает её сразу, а новую проверяет в фоне.
+ *  В именах файлов из assets есть хеш содержимого, поэтому они не меняются никогда. Страница проверяется каждый раз */
+const IMAGE_CACHE = 'public, max-age=3600, stale-while-revalidate=604800';
+
 const findFile = async (path: string) => {
   const info = await stat(path).catch(() => null);
   return info?.isFile() ? { path, size: info.size, modified: info.mtimeMs } : null;
@@ -73,6 +78,16 @@ export const serveStatic = async (root: string, pathname: string, req: IncomingM
   if (!file) return false;
 
   const extension = extname(file.path).toLowerCase();
+  const etag = `W/"${file.size.toString(16)}-${Math.round(file.modified).toString(16)}"`;
+  const headers = {
+    ETag: etag,
+    'Cache-Control': decoded.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : IMAGES.has(extension) ? IMAGE_CACHE : 'no-cache',
+  };
+  // Файл не менялся с прошлого раза – отправлять его ещё раз незачем
+  if (String(req.headers['if-none-match'] ?? '').split(',').some((tag) => tag.trim() === etag)) {
+    res.writeHead(304, headers).end();
+    return true;
+  }
   const canCompress = COMPRESSIBLE.has(extension) && file.size >= MIN_SIZE;
   const encoding = canCompress ? pickEncoding(req.headers['accept-encoding']) : null;
   const body = encoding ? await compress(file, encoding) : null;
@@ -82,8 +97,7 @@ export const serveStatic = async (root: string, pathname: string, req: IncomingM
     'Content-Length': body ? body.length : file.size,
     ...(encoding && { 'Content-Encoding': encoding }),
     ...(canCompress && { Vary: 'Accept-Encoding' }),
-    // В именах файлов из assets есть хеш содержимого, остальные проверяются при каждом открытии
-    'Cache-Control': decoded.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...headers,
   });
   if (req.method === 'HEAD') res.end();
   else if (body) res.end(body);

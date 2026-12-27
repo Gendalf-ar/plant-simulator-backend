@@ -27,10 +27,10 @@ after(async () => {
 });
 
 // Не fetch: он сам распаковывает ответ и скрывает, что пришло на самом деле
-const get = (path: string, accept?: string, method = 'GET') => new Promise<{ headers: IncomingHttpHeaders; body: Buffer }>((done, fail) => {
-  request({ port: (server.address() as AddressInfo).port, path, method, headers: accept ? { 'Accept-Encoding': accept } : {} }, (res) => {
+const get = (path: string, accept?: string, method = 'GET', known?: string) => new Promise<{ status: number | undefined; headers: IncomingHttpHeaders; body: Buffer }>((done, fail) => {
+  request({ port: (server.address() as AddressInfo).port, path, method, headers: { ...(accept && { 'Accept-Encoding': accept }), ...(known && { 'If-None-Match': known }) } }, (res) => {
     const parts: Buffer[] = [];
-    res.on('data', (part: Buffer) => parts.push(part)).on('end', () => done({ headers: res.headers, body: Buffer.concat(parts) })).on('error', fail);
+    res.on('data', (part: Buffer) => parts.push(part)).on('end', () => done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) })).on('error', fail);
   }).on('error', fail).end();
 });
 
@@ -66,4 +66,19 @@ test('после обновления файла отдаёт новую вер�
   const next = script + 'let updated;';
   writeFileSync(join(dir, 'game.js'), next);
   assert.equal(brotliDecompressSync((await get('/game.js', 'br')).body).toString(), next);
+});
+
+test('картинку, которая уже есть у игрока, второй раз не отправляет', async () => {
+  const first = await get('/pot.png');
+  assert.equal(first.status, 200);
+  assert.match(first.headers['cache-control'] ?? '', /max-age=3600/);
+  const again = await get('/pot.png', undefined, 'GET', first.headers.etag);
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
+
+  writeFileSync(join(dir, 'pot.png'), randomBytes(6000));
+  const changed = await get('/pot.png', undefined, 'GET', first.headers.etag);
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.length, 6000);
+  assert.equal((await get('/small.js')).headers['cache-control'], 'no-cache');
 });
