@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-/** Награда за подписку на канал. Даётся один раз */
+/** Награда за подписку на каждый канал, кроме первого. Даётся один раз */
 const CHANNEL_COINS = 300;
 
 export interface Channel {
@@ -11,6 +11,8 @@ export interface Channel {
 
 export interface ChannelTask extends Channel {
   coins: number;
+  /** За первый канал игра вместо монет даёт набор новичка */
+  hasKit: boolean;
   /** Номер подарка или null, если подписка ещё не подтверждена */
   giftId: number | null;
 }
@@ -31,9 +33,9 @@ export const createChannelRewards = (db: DatabaseSync) => {
 
   return {
     list: (playerId: number, channels: Channel[]): ChannelTask[] =>
-      channels.map((channel) => {
+      channels.map((channel, i) => {
         const row = find.get(playerId, kindOf(channel.name));
-        return { ...channel, coins: CHANNEL_COINS, giftId: row ? Number(row.id) : null };
+        return { ...channel, coins: i === 0 ? 0 : CHANNEL_COINS, hasKit: i === 0, giftId: row ? Number(row.id) : null };
       }),
 
     reward: (playerId: number, name: string) => void add.run(playerId, kindOf(name), CHANNEL_COINS),

@@ -137,7 +137,7 @@ const api = async (id: number, method: string, path: string) => {
 
 test('награда за подписку даётся один раз и только подписчикам', async () => {
   const start = await api(1, 'GET', '/api/channels');
-  assert.deepEqual(start.body.channels, [{ name: 'garden', title: 'Мой сад', coins: 300, giftId: null }]);
+  assert.deepEqual(start.body.channels, [{ name: 'garden', title: 'Мой сад', coins: 0, hasKit: true, giftId: null }]);
   const giftOf = async (id: number) => (await api(id, 'PUT', '/api/channels/garden')).body.channels[0].giftId;
   const gift = await giftOf(1);
   assert.ok(gift > 0);
