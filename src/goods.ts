@@ -72,4 +72,9 @@ export const GOODS: Record<string, { type: string; price: number; level: number 
   'trichome-sifter': { type: 'extraction', price: 16000, level: 7 },
   'wash-machine': { type: 'extraction', price: 45000, level: 9 },
   'wash-bag-75': { type: 'extraction', price: 1200, level: 9 },
+  'kitchen-plate': { type: 'kitchen', price: 2500, level: 3 },
+  'kitchen-dryer': { type: 'kitchen', price: 9000, level: 5 },
+  'kitchen-stove': { type: 'kitchen', price: 40000, level: 9 },
+  'kitchen-dryer-pro': { type: 'kitchen', price: 70000, level: 12 },
+  'kitchen-range': { type: 'kitchen', price: 190000, level: 15 },
 };
