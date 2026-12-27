@@ -15,6 +15,8 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
     'DELETE FROM contest_attempts WHERE player_id = ?',
     'DELETE FROM hidden_names WHERE player_id = ?',
     'DELETE FROM tokens WHERE player_id = ?',
+    'DELETE FROM journal WHERE player_id = ?',
+    'DELETE FROM storage WHERE owner_id = ?',
     'DELETE FROM deliveries WHERE player_id = ?',
     'DELETE FROM code_uses WHERE player_id = ?',
     'DELETE FROM friendships WHERE ? IN (inviter_id, friend_id)',

@@ -26,6 +26,22 @@ export const checkDatabase = (file: string): number => {
   }
 };
 
+/**
+ * После возврата копии номера сделок продолжаются с нынешнего времени, а не с тех, что были в копии:
+ * прежние номера телефоны игроков уже видели и новую сделку под таким номером пропустили бы
+ */
+const skipJournalNumbers = (file: string) => {
+  const db = new DatabaseSync(file);
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'journal'").get()) return;
+    const now = Math.floor(Date.now() / 1000);
+    const { changes } = db.prepare("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'journal'").run(now);
+    if (Number(changes) === 0) db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('journal', ?)").run(now);
+  } finally {
+    db.close();
+  }
+};
+
 const removeDatabase = (file: string) => {
   for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(file + suffix, { force: true });
 };
@@ -64,6 +80,7 @@ export const restoreBackup = async (dbFile: string, dir: string, name: string) =
   const count = checkDatabase(source);
   const temp = `${dbFile}.restore`;
   copyFileSync(source, temp);
+  skipJournalNumbers(temp);
   // Нынешние сохранения не пропадают: их можно вернуть, если выбрана не та копия
   let previous: string | null = null;
   if (existsSync(dbFile)) {

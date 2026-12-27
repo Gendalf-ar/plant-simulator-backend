@@ -7,6 +7,7 @@ import { openDatabase } from './database.ts';
 import { createDevMode } from './devMode.ts';
 import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
+import { createJournal } from './journal.ts';
 import { createPlayerRemoval } from './players.ts';
 import { createRarity } from './rarity.ts';
 import { createReminders } from './reminders.ts';
@@ -30,6 +31,7 @@ const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
 const stats = createStats(db);
+const journal = createJournal(db);
 const ownerId = Number(OWNER_ID) || undefined;
 const bot = createBot({
   token: BOT_TOKEN,
@@ -38,7 +40,7 @@ const bot = createBot({
   gameUrl,
   channelNames: parseChannels(CHANNELS),
   ownerId,
-  describeStats: () => stats.describe(Date.now(), fairness.countCheaters()),
+  describeStats: () => `${stats.describe(Date.now(), fairness.countCheaters())}\n\n${journal.describe()}`,
 });
 const server = createApp({
   saves,
@@ -50,7 +52,8 @@ const server = createApp({
   ads: createAds(db),
   devMode: createDevMode(db, saves),
   contest: createContest(db),
-  rarity: createRarity(db),
+  rarity: createRarity(db, journal),
+  journal,
   ownerId,
   getChannels: bot.getChannels,
   isSubscribed: bot.isSubscribed,

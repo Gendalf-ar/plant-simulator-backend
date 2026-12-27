@@ -8,3 +8,15 @@ export const openDatabase = (file: string): DatabaseSync => {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
   return db;
 };
+
+/** Всё внутри выполняется целиком или не выполняется совсем */
+export const inTransaction = (db: DatabaseSync, action: () => void) => {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    action();
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+};

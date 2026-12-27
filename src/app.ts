@@ -10,6 +10,8 @@ import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
 import { describeGarden } from './helps.ts';
+import { getApplied } from './journal.ts';
+import type { Journal } from './journal.ts';
 import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
 import { parseCode } from './rarity.ts';
@@ -54,6 +56,8 @@ export interface AppOptions {
   ads: Ads;
   contest: Contest;
   rarity: Rarity;
+  /** Сделки и выдачи: сад, в котором последних нет, сервер не примет */
+  journal: Journal;
   /** Режим разработчика для владельца */
   devMode?: DevMode;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
@@ -101,7 +105,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -121,13 +125,13 @@ export const createApp = ({
     friends.remember(playerId, name);
     if (req.method === 'GET') {
       stats.visit(playerId);
-      sendJson(res, 200, { save: saves.get(playerId), now: Date.now() });
+      sendJson(res, 200, { save: saves.get(playerId), journal: journal.getLast(playerId), now: Date.now() });
       return;
     }
     if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
 
     const body = await readJson(req);
-    const { baseRevision, device, data, reminders: plan = [] } = body ?? {};
+    const { baseRevision, device, data, reminders: plan = [], forced = false } = body ?? {};
     if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || typeof device !== 'string' || !device || device.length > 64 || !isSaveData(data) || !isReminders(plan)) {
       throw new HttpError(400, 'bad_save');
     }
@@ -138,8 +142,17 @@ export const createApp = ({
       sendJson(res, 409, { save: previous, now: Date.now() });
       return;
     }
+    const missed = journal.findMissed(playerId, data);
+    if (missed) {
+      journal.count(missed.rewindTo === undefined ? 'missed' : 'rewound');
+      sendJson(res, 423, { ...missed, now: Date.now() });
+      return;
+    }
+    // Запись пришлось применять через силу: вещи или монет в саду уже не было
+    if (forced === true) journal.count('forced');
     const isDev = playerId === ownerId && !!devMode?.covers(playerId, data);
-    const verdict = isDev ? 'suspicious' : fairness.check(playerId, data, previous?.data ?? null);
+    const dealCoins = journal.sumCoins(playerId, previous ? getApplied(previous.data) : 0, getApplied(data));
+    const verdict = isDev ? 'suspicious' : fairness.check(playerId, data, previous?.data ?? null, Date.now(), dealCoins);
     if (verdict === 'refused') {
       sendJson(res, 422, { save: previous, now: Date.now() });
       return;

@@ -9,6 +9,7 @@ import { openDatabase } from '../src/database.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createJournal } from '../src/journal.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -126,7 +127,7 @@ test('турнир через сервер: вход, скрытое имя, у�
   const reminders = createReminders(db);
   const saves = createSaves(db);
   const server = createApp({
-    contest, rarity: createRarity(db), friends, reminders, saves, stats: createStats(db), fairness: createFairness(db), channelRewards: createChannelRewards(db),
+    contest, rarity: createRarity(db), journal: createJournal(db), friends, reminders, saves, stats: createStats(db), fairness: createFairness(db), channelRewards: createChannelRewards(db),
     ads: createAds(db), removePlayer: (id) => createRemoval()(id), botToken: 'x:y',
   });
   // Удаление создаётся позже остальных таблиц, как в index.ts

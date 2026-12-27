@@ -10,6 +10,7 @@ import { createFairness } from '../src/fairness.ts';
 import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createJournal } from '../src/journal.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -113,7 +114,7 @@ before(async () => {
   });
   const stats = createStats(db);
   server = createApp({
-    saves, friends, reminders, stats, fairness: createFairness(db), contest: createContest(db), rarity: createRarity(db), channelRewards: createChannelRewards(db), ads: createAds(db),
+    saves, friends, reminders, stats, fairness: createFairness(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), channelRewards: createChannelRewards(db), ads: createAds(db),
     removePlayer: createPlayerRemoval(db), getChannels: bot.getChannels, isSubscribed: bot.isSubscribed, botToken: TOKEN,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

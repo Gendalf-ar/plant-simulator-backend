@@ -91,7 +91,7 @@ export const createFairness = (db: DatabaseSync) => {
     countCheaters: (): number => Number(count.get()!.n),
 
     /** Сравнивает новую запись с прошлой. previous = null, если игрок пишет впервые */
-    check(playerId: number, data: SaveData, previous: SaveData | null, nowMs = Date.now()): Verdict {
+    check(playerId: number, data: SaveData, previous: SaveData | null, nowMs = Date.now(), dealCoins = 0): Verdict {
       const { profile } = data.game.state;
       const { version } = data.game;
       start.run(playerId, nowMs, Math.floor(profile.totalHarvests));
@@ -100,7 +100,8 @@ export const createFairness = (db: DatabaseSync) => {
       const oldExperience = oldVersion <= EVEN_EXP_VERSION && version > EVEN_EXP_VERSION ? convertExperience(oldVersion, before.experience) : before.experience;
       const gained = {
         harvests: Math.max(0, profile.totalHarvests - before.totalHarvests),
-        coins: profile.coins - before.coins,
+        // Монеты по сделкам считает журнал, здесь только заработок
+        coins: profile.coins - before.coins - dealCoins,
         exp: Math.max(0, profile.experience - oldExperience),
       };
 

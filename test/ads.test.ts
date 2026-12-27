@@ -9,6 +9,7 @@ import { createFairness } from '../src/fairness.ts';
 import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createJournal } from '../src/journal.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -26,7 +27,7 @@ const start = (ownerId?: number) => {
   const saves = createSaves(db);
   const [friends, reminders, fairness, stats] = [createFriends(db), createReminders(db), createFairness(db), createStats(db)];
   return createApp({
-    saves, friends, reminders, fairness, stats, ads, ownerId, contest: createContest(db), rarity: createRarity(db), channelRewards: createChannelRewards(db),
+    saves, friends, reminders, fairness, stats, ads, ownerId, contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), channelRewards: createChannelRewards(db),
     removePlayer: createPlayerRemoval(db), botToken: TOKEN,
   });
 };

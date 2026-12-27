@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { weekOf } from './contest.ts';
+import { inTransaction } from './database.ts';
+import { createJournal } from './journal.ts';
 import type { SaveData } from './saves.ts';
 
 export type RarityKind = 'seeds' | 'equipment' | 'decor' | 'frame';
@@ -99,7 +101,7 @@ const readActivity = ({ game }: SaveData) => {
 };
 
 /** Жетоны за активность, лавка редкостей и подарочные коды */
-export const createRarity = (db: DatabaseSync) => {
+export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tokens (
       player_id INTEGER NOT NULL,
@@ -145,7 +147,7 @@ export const createRarity = (db: DatabaseSync) => {
   const listDeliveries = db.prepare('SELECT id, item_id, count FROM deliveries WHERE player_id = ? ORDER BY id');
   const hasItem = db.prepare('SELECT 1 FROM deliveries WHERE player_id = ? AND item_id = ? LIMIT 1');
   const hasNonce = db.prepare('SELECT 1 FROM deliveries WHERE player_id = ? AND nonce = ?');
-  const addDelivery = db.prepare('INSERT INTO deliveries (player_id, item_id, count, price, nonce) VALUES (?, ?, ?, ?, ?)');
+  const addDelivery = db.prepare('INSERT INTO deliveries (player_id, item_id, count, price, nonce) VALUES (?, ?, ?, ?, ?) RETURNING id');
   const findCode = db.prepare('SELECT id, item_id, tokens, uses, used FROM codes WHERE code = ?');
   const isUsedBy = db.prepare('SELECT 1 FROM code_uses WHERE code_id = ? AND player_id = ?');
   const addUse = db.prepare('INSERT INTO code_uses VALUES (?, ?)');
@@ -156,16 +158,9 @@ export const createRarity = (db: DatabaseSync) => {
   const removeCode = db.prepare('DELETE FROM codes WHERE id = ?');
   const forgetUses = db.prepare('DELETE FROM code_uses WHERE code_id = ?');
 
-  const inTransaction = (action: () => void) => {
-    db.exec('BEGIN');
-    try {
-      action();
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  };
+  /** Записывает вещь и её номер в журнал. Вызывать внутри транзакции */
+  const deliver = (playerId: number, item: RarityItem, price: number, nonce: string) =>
+    journal.addDelivery(playerId, Number(addDelivery.get(playerId, item.id, item.count, price, nonce)!.id));
 
   /** Ошибки ввода кода по игрокам. После перезапуска счёт начинается заново */
   const wrongCodes = new Map<number, number[]>();
@@ -232,7 +227,7 @@ export const createRarity = (db: DatabaseSync) => {
       if (hasNonce.get(playerId, nonce)) return true;
       const item = getSet(nowMs).find((i) => i.id === itemId);
       if (!item || isOwned(playerId, item) || getTokens(playerId) < item.price) return false;
-      addDelivery.run(playerId, item.id, item.count, item.price, nonce);
+      inTransaction(db, () => deliver(playerId, item, item.price, nonce));
       return true;
     },
 
@@ -251,10 +246,10 @@ export const createRarity = (db: DatabaseSync) => {
       // Код остаётся целым: его можно отдать другу
       if (item && isOwned(playerId, item)) return { result: 'owned' };
       const tokens = Number(code.tokens);
-      inTransaction(() => {
+      inTransaction(db, () => {
         addUse.run(id, playerId);
         countUse.run(id);
-        if (item) addDelivery.run(playerId, item.id, item.count, 0, `code:${id}`);
+        if (item) deliver(playerId, item, 0, `code:${id}`);
         else addTokens.run(playerId, `code:${id}`, 'code', weekOf(nowMs), tokens);
       });
       return item ? { result: 'ok', itemId: item.id } : { result: 'ok', tokens };
@@ -277,7 +272,7 @@ export const createRarity = (db: DatabaseSync) => {
     },
 
     /** Подарки, которые по коду уже получили, остаются у игроков */
-    removeCode: (id: number) => inTransaction(() => {
+    removeCode: (id: number) => inTransaction(db, () => {
       removeCode.run(id);
       forgetUses.run(id);
     }),
