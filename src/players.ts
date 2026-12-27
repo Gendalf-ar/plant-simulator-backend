@@ -14,6 +14,9 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
     'DELETE FROM subscribers WHERE player_id = ?',
     'DELETE FROM contest_attempts WHERE player_id = ?',
     'DELETE FROM hidden_names WHERE player_id = ?',
+    'DELETE FROM tokens WHERE player_id = ?',
+    'DELETE FROM deliveries WHERE player_id = ?',
+    'DELETE FROM code_uses WHERE player_id = ?',
     'DELETE FROM friendships WHERE ? IN (inviter_id, friend_id)',
     // Вторая сторона получит свои монеты за помощь, но уже без ссылки на игрока
     'UPDATE helps SET host_id = -id WHERE host_id = ?',

@@ -12,6 +12,8 @@ import type { Friends } from './friends.ts';
 import { describeGarden } from './helps.ts';
 import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
+import { parseCode } from './rarity.ts';
+import type { Rarity } from './rarity.ts';
 import { createLimit, getClientAddress } from './requestLimit.ts';
 import { isSaveData } from './saves.ts';
 import type { Saves } from './saves.ts';
@@ -51,6 +53,7 @@ export interface AppOptions {
   channelRewards: ChannelRewards;
   ads: Ads;
   contest: Contest;
+  rarity: Rarity;
   /** Режим разработчика для владельца */
   devMode?: DevMode;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
@@ -98,7 +101,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -149,6 +152,7 @@ export const createApp = ({
     const isFair = verdict === 'fair';
     if (isFair) stats.addHarvests(playerId, data.game.state.profile.totalHarvests);
     if (isFair && data.game.state.profile.totalHarvests >= 1) friends.rewardInviter(playerId);
+    if (isFair && fairness.isFair(playerId)) rarity.awardSave(playerId, data);
     sendJson(res, 200, { revision, now: Date.now() });
   };
 
@@ -188,11 +192,13 @@ export const createApp = ({
       return;
     }
     const mine = saves.get(playerId);
+    const isRewarded = !!mine && fairness.isFair(playerId) && fairness.isFair(friend.playerId);
     const result = friends.helps.help(
       { id: playerId, level: mine?.data.game.state.profile.level ?? 1 },
       { id: friend.playerId, level: save.data.game.state.profile.level, plants: (save.data.plants.state.plants as unknown[]).length },
-      !!mine && fairness.isFair(playerId) && fairness.isFair(friend.playerId),
+      isRewarded,
     );
+    if (result === 'helped' && isRewarded) rarity.awardHelp(playerId);
     sendJson(res, 200, { result, ...describeFriends(playerId) });
   };
 
@@ -239,11 +245,46 @@ export const createApp = ({
         const parsed = parseSettings(settings);
         if (!parsed) throw new HttpError(400, 'bad_settings');
         if (!contest.press(playerId, parsed)) throw new HttpError(403, 'no_attempts');
+        if (saves.get(playerId) && fairness.isFair(playerId)) rarity.awardContest(playerId);
       }
     } else if (req.method !== 'GET') {
       throw new HttpError(405, 'method_not_allowed');
     }
     sendJson(res, 200, contest.describe(playerId));
+  };
+
+  /** Лавка редкостей: жетоны, покупки и подарочные коды */
+  const handleRarity = async (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (req.method === 'GET') {
+      sendJson(res, 200, rarity.describe(playerId));
+      return;
+    }
+    if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
+    const { itemId, nonce, code } = (await readJson(req)) ?? {};
+    if (code !== undefined) {
+      const answer = rarity.useCode(playerId, code);
+      sendJson(res, 200, { ...rarity.describe(playerId), code: answer });
+      return;
+    }
+    if (!rarity.buy(playerId, itemId, nonce)) throw new HttpError(403, 'not_available');
+    sendJson(res, 200, rarity.describe(playerId));
+  };
+
+  /** Подарочные коды владельца. Остальным сервер отвечает так, будто этой страницы нет */
+  const handleCodes = async (req: IncomingMessage, res: ServerResponse, id: number | null) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
+    if (req.method === 'PUT' && id === null) {
+      const input = parseCode(await readJson(req));
+      if (!input) throw new HttpError(400, 'bad_code');
+      if (!rarity.createCode(input)) throw new HttpError(400, 'too_many_codes');
+    } else if (req.method === 'DELETE' && id !== null) {
+      rarity.removeCode(id);
+    } else if (req.method !== 'GET' || id !== null) {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    sendJson(res, 200, rarity.listCodes());
   };
 
   // Картинки открыты всем: браузер загружает их без данных входа
@@ -307,6 +348,9 @@ export const createApp = ({
     if (pathname === '/api/health') return sendJson(res, 200, { ok: true });
     if (pathname === '/api/save') return handleSave(req, res);
     if (pathname === '/api/contest') return handleContest(req, res);
+    if (pathname === '/api/rarity') return handleRarity(req, res);
+    const codesPath = /^\/api\/admin\/codes(?:\/(\d{1,15}))?$/.exec(pathname);
+    if (codesPath) return handleCodes(req, res, codesPath[1] ? Number(codesPath[1]) : null);
     if (pathname === '/api/admin/dev') return handleDevMode(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);

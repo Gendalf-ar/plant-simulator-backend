@@ -10,6 +10,7 @@ import { createFriends } from '../src/friends.ts';
 import { createStats } from '../src/stats.ts';
 import { createAds } from '../src/ads.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
 import { createInitData } from '../src/telegram.ts';
@@ -21,7 +22,7 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const server = createApp({ stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ stats: createStats(db), contest: createContest(db), rarity: createRarity(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 
 before(async () => {

@@ -71,6 +71,7 @@ export const describeGarden = ({ data }: Pick<Save, 'data'>, isWatered: boolean)
     plants,
     equipment: pickIds(toObject(game.selectedEquipment), VISIBLE_EQUIPMENT),
     decor: pickIds(toObject(game.decor), DECOR_PLACES),
+    frame: toId(game.frame),
     season: SEASONS.includes(String(game.season)) ? game.season : 'spring',
     day: Number.isSafeInteger(game.day) ? game.day : 1,
   };

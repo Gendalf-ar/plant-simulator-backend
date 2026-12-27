@@ -14,6 +14,7 @@ import { createFriends } from '../src/friends.ts';
 import { createStats } from '../src/stats.ts';
 import { createAds } from '../src/ads.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
 import { createInitData, verifyInitData } from '../src/telegram.ts';
@@ -24,7 +25,7 @@ const db = openDatabase(join(dir, 'db', 'game.db'));
 const reminders = createReminders(db);
 const saves = createSaves(db);
 const friends = createFriends(db);
-const server = createApp({ stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness: createFairness(db), removePlayer: createPlayerRemoval(db), getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
+const server = createApp({ stats: createStats(db), contest: createContest(db), rarity: createRarity(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness: createFairness(db), removePlayer: createPlayerRemoval(db), getInviteUrl: (code) => `https://t.me/bot?start=f_${code}`, botToken: TOKEN, staticDir: join(dir, 'dist'), allowedOrigins: ['https://game.example'] });
 let base = '';
 
 before(async () => {

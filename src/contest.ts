@@ -5,7 +5,8 @@ const DAY_MS = 24 * 3600 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 /** Неделя начинается в понедельник в полночь по Гринвичу. Первый день счёта времени был четвергом */
 const MONDAY_SHIFT_MS = 3 * DAY_MS;
-const weekOf = (ms: number) => Math.floor((ms + MONDAY_SHIFT_MS) / WEEK_MS);
+/** Номер недели с понедельника. Одинаковый для всех, по Гринвичу */
+export const weekOf = (ms: number) => Math.floor((ms + MONDAY_SHIFT_MS) / WEEK_MS);
 const endOf = (week: number) => (week + 1) * WEEK_MS - MONDAY_SHIFT_MS;
 
 export const ATTEMPTS = 7;
