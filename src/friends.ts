@@ -68,6 +68,7 @@ export const createFriends = (db: DatabaseSync) => {
     'INSERT INTO players VALUES (?, ?, ?) ON CONFLICT (player_id) DO UPDATE SET name = excluded.name WHERE name <> excluded.name'
   );
   const codeOf = db.prepare('SELECT invite_code FROM players WHERE player_id = ?');
+  const nameOf = db.prepare('SELECT name FROM players WHERE player_id = ?');
   const byCode = db.prepare('SELECT player_id, name FROM players WHERE invite_code = ?');
   const isKnown = db.prepare(
     'SELECT 1 FROM saves WHERE player_id = :id UNION ALL SELECT 1 FROM players WHERE player_id = :id LIMIT 1'
@@ -111,6 +112,9 @@ export const createFriends = (db: DatabaseSync) => {
   return {
     remember,
     helps,
+
+    /** Имя игрока для отчётов владельца */
+    getName: (playerId: number): string => String(nameOf.get(playerId)?.name ?? 'Игрок'),
 
     /** Друг по номеру дружбы. null, если такой дружбы у игрока нет */
     getFriend: (playerId: number, friendshipId: number): { playerId: number; name: string } | null => {

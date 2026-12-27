@@ -9,8 +9,12 @@ export const openDatabase = (file: string): DatabaseSync => {
   return db;
 };
 
-/** Всё внутри выполняется целиком или не выполняется совсем */
+/** Всё внутри выполняется целиком или не выполняется совсем. Внутри другой транзакции становится её частью */
 export const inTransaction = (db: DatabaseSync, action: () => void) => {
+  if (db.isTransaction) {
+    action();
+    return;
+  }
   db.exec('BEGIN IMMEDIATE');
   try {
     action();

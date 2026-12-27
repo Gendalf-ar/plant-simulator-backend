@@ -11,6 +11,7 @@ import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createJournal } from '../src/journal.ts';
+import { createMarket } from '../src/market.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -25,7 +26,7 @@ const fairness = createFairness(db);
 const server = createApp({
   saves, fairness, devMode: createDevMode(db, saves), ownerId: OWNER, botToken: TOKEN,
   friends: createFriends(db), reminders: createReminders(db), stats: createStats(db), ads: createAds(db),
-  contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), channelRewards: createChannelRewards(db), removePlayer: createPlayerRemoval(db),
+  contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), removePlayer: createPlayerRemoval(db),
 });
 let base = '';
 before(async () => {

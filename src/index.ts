@@ -8,6 +8,7 @@ import { createDevMode } from './devMode.ts';
 import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
 import { createJournal } from './journal.ts';
+import { createMarket } from './market.ts';
 import { createPlayerRemoval } from './players.ts';
 import { createRarity } from './rarity.ts';
 import { createReminders } from './reminders.ts';
@@ -54,6 +55,7 @@ const server = createApp({
   contest: createContest(db),
   rarity: createRarity(db, journal),
   journal,
+  market: createMarket(db, journal),
   ownerId,
   getChannels: bot.getChannels,
   isSubscribed: bot.isSubscribed,

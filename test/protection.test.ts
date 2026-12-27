@@ -11,6 +11,7 @@ import { createStats } from '../src/stats.ts';
 import { createAds } from '../src/ads.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createJournal } from '../src/journal.ts';
+import { createMarket } from '../src/market.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -23,7 +24,7 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const server = createApp({ stats: createStats(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ stats: createStats(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 
 before(async () => {

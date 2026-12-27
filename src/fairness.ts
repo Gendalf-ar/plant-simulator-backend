@@ -42,7 +42,9 @@ const getHourly = (level: number) => {
 /** Запас на подарки, достижения и первые минуты игры */
 const SPARE = { harvests: 60, coins: 60_000, exp: 8000 };
 /** За сколько часов копится запас, если не играть. Нужен для урожая, который долго лежал в мастерской */
-const MAX_SAVED_HOURS = 72;
+export const MAX_SAVED_HOURS = 72;
+export const SPARE_COINS = SPARE.coins;
+export const getHourlyCoins = (level: number): number => getHourly(level).coins;
 /** После стольких отказов игрок считается нарушителем */
 const MAX_REFUSALS = 3;
 
@@ -87,6 +89,8 @@ export const createFairness = (db: DatabaseSync) => {
 
   return {
     isFair,
+    /** Когда игрок впервые сохранился на сервере */
+    getSince: (playerId: number, nowMs = Date.now()): number => Number(select.get(playerId)?.since ?? nowMs),
     /** Сколько игроков замечено в накрутке */
     countCheaters: (): number => Number(count.get()!.n),
 

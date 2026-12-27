@@ -14,6 +14,7 @@ import { createDevMode } from '../src/devMode.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
 import { createJournal } from '../src/journal.ts';
+import { createMarket } from '../src/market.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
@@ -30,7 +31,7 @@ const rarity = createRarity(db, journal);
 const friends = createFriends(db);
 const reminders = createReminders(db);
 const server = createApp({
-  saves, journal, rarity, stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db),
+  saves, journal, market: createMarket(db, journal), rarity, stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db),
   reminders, friends, fairness: createFairness(db), devMode: createDevMode(db, saves),
   removePlayer: createPlayerRemoval(db), ownerId: OWNER, botToken: TOKEN,
 });
@@ -80,10 +81,9 @@ test('игрок без сделок сохраняется как раньше,
 
 test('выставленная вещь уходит с телефона, старая копия её не вернёт', async () => {
   await put(11, 0, garden(500, 1, 0));
-  assert.equal(journal.hold(11, dataOf(11), LAMP, 'nonce-11'), 'ok');
-  assert.equal(journal.hold(11, dataOf(11), LAMP, 'nonce-11'), 'ok', 'повтор запроса');
+  assert.ok(journal.hold(11, dataOf(11), LAMP));
   assert.equal(db.prepare('SELECT count(*) AS n FROM storage WHERE owner_id = 11').get()!.n, 1);
-  assert.equal(journal.hold(11, dataOf(11), LAMP, 'nonce-11b'), 'no_item', 'вторую такую же не выставить: в саду её уже нет');
+  assert.equal(journal.hold(11, dataOf(11), LAMP), null, 'вторую такую же не выставить: в саду её уже нет');
 
   const last = journal.getLast(11);
   assert.equal((await api(11, 'GET', '/api/save')).body.journal, last);
@@ -101,7 +101,7 @@ test('вещь не достаётся двоим, монеты переходя
   await put(21, 0, garden(1500, 0, 0));
   await put(22, 0, garden(1500, 0, 0));
   await put(23, 0, garden(10, 0, 0));
-  journal.hold(20, dataOf(20), LAMP, 'nonce-20');
+  journal.hold(20, dataOf(20), LAMP);
   const lot = lastStored();
   assert.equal(journal.sell(lot, 23, dataOf(23), 1000, 100), 'no_money');
   assert.equal(journal.sell(lot, 20, dataOf(20), 1000, 100), 'gone', 'у себя не купить');
@@ -116,7 +116,7 @@ test('вещь не достаётся двоим, монеты переходя
 
   // Вторая покупка на уже потраченные монеты, пока телефон о первой не знает
   await put(24, 0, garden(100, 1, 0));
-  journal.hold(24, dataOf(24), LAMP, 'nonce-24');
+  journal.hold(24, dataOf(24), LAMP);
   assert.equal(journal.sell(lastStored(), 21, dataOf(21), 1000, 100), 'no_money');
   assert.equal(journal.giveBack(24, lastStored()), true);
   assert.deepEqual((await put(24, 1, garden(100, 1, 0))).body.entries.map((e: any) => e.items[0].count), [-1, 1]);
@@ -125,7 +125,7 @@ test('вещь не достаётся двоим, монеты переходя
 test('сбой посреди сделки не меняет ничего', async () => {
   await put(30, 0, garden(100, 1, 0));
   await put(31, 0, garden(1500, 0, 0));
-  journal.hold(30, dataOf(30), LAMP, 'nonce-30');
+  journal.hold(30, dataOf(30), LAMP);
   const lot = lastStored();
   db.exec("CREATE TRIGGER crash BEFORE INSERT ON journal WHEN NEW.reason LIKE 'sold:%' BEGIN SELECT RAISE(ABORT, 'сбой'); END");
   assert.throws(() => journal.sell(lot, 31, dataOf(31), 1000, 100));
@@ -139,7 +139,7 @@ test('монеты за вещь не выглядят накруткой, а п
   const price = 5_000_000;
   await put(40, 0, garden(0, 1, 0));
   await put(41, 0, garden(0, 0, 0));
-  journal.hold(40, dataOf(40), LAMP, 'nonce-40');
+  journal.hold(40, dataOf(40), LAMP);
   const rich = garden(price * 2, 0, 0) as any;
   assert.equal(journal.sell(lastStored(), 41, rich, price, 10), 'ok');
   assert.equal((await put(40, 1, garden(price - 10, 0, journal.getLast(40)))).status, 200);
@@ -160,7 +160,7 @@ test('вещь из лавки: новая игра отмечает номер,
 test('отложенный сад режима разработчика догоняет сделки', async () => {
   await put(OWNER, 0, garden(100, 1, 0));
   assert.equal((await api(OWNER, 'PUT', '/api/admin/dev')).status, 200);
-  journal.hold(OWNER, dataOf(OWNER), LAMP, 'nonce-dev');
+  journal.hold(OWNER, dataOf(OWNER), LAMP);
   await put(OWNER, saves.get(OWNER)!.revision, garden(9e6, 0, journal.getLast(OWNER)));
   const { body } = await api(OWNER, 'DELETE', '/api/admin/dev');
   assert.equal((await put(OWNER, body.save.revision, body.save.data)).status, 423);
@@ -179,7 +179,7 @@ test('номер из будущего сервер поправляет, вме
 
 test('вместе с игроком удаляются его сделки и вещи на складе', async () => {
   await put(70, 0, garden(100, 1, 0));
-  journal.hold(70, dataOf(70), LAMP, 'nonce-70');
+  journal.hold(70, dataOf(70), LAMP);
   assert.equal((await api(70, 'DELETE', '/api/me')).status, 200);
   assert.equal(journal.getLast(70), 0);
   assert.equal(db.prepare('SELECT count(*) AS n FROM storage WHERE owner_id = 70').get()!.n, 0);

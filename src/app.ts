@@ -12,6 +12,7 @@ import type { Friends } from './friends.ts';
 import { describeGarden } from './helps.ts';
 import { getApplied } from './journal.ts';
 import type { Journal } from './journal.ts';
+import type { Market, Trader } from './market.ts';
 import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
 import { parseCode } from './rarity.ts';
@@ -58,6 +59,7 @@ export interface AppOptions {
   rarity: Rarity;
   /** Сделки и выдачи: сад, в котором последних нет, сервер не примет */
   journal: Journal;
+  market: Market;
   /** Режим разработчика для владельца */
   devMode?: DevMode;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
@@ -105,7 +107,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, market, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -125,6 +127,7 @@ export const createApp = ({
     friends.remember(playerId, name);
     if (req.method === 'GET') {
       stats.visit(playerId);
+      market.sweep();
       sendJson(res, 200, { save: saves.get(playerId), journal: journal.getLast(playerId), now: Date.now() });
       return;
     }
@@ -157,6 +160,7 @@ export const createApp = ({
       sendJson(res, 422, { save: previous, now: Date.now() });
       return;
     }
+    if (!isDev) market.watch(playerId, data, previous?.data ?? null);
     const { profile } = data.game.state;
     // Уровень видят друзья, поэтому считаем его сами
     if (data.game.version > 4) profile.level = Math.min(profile.level, getLevel(data.game.version, profile.experience));
@@ -284,6 +288,55 @@ export const createApp = ({
     sendJson(res, 200, rarity.describe(playerId));
   };
 
+  const getTrader = (playerId: number): Trader => {
+    const data = saves.get(playerId)?.data ?? null;
+    return {
+      id: playerId, data, isFair: fairness.isFair(playerId), since: fairness.getSince(playerId),
+      isOwner: playerId === ownerId, isDev: playerId === ownerId && !!data && !!devMode?.covers(playerId, data),
+    };
+  };
+
+  /** Барахолка. Пока она закрыта, игра узнаёт только об этом */
+  const handleMarket = async (req: IncomingMessage, res: ServerResponse, lotId: number | null) => {
+    const { playerId } = authorize(req);
+    let result: string | undefined;
+    if (req.method === 'PUT' && lotId === null) {
+      const { itemId, percent, nonce } = (await readJson(req)) ?? {};
+      result = market.list(getTrader(playerId), itemId, percent, nonce);
+    } else if (req.method === 'PUT') {
+      result = market.buy(getTrader(playerId), lotId);
+    } else if (req.method === 'DELETE' && lotId !== null) {
+      result = market.cancel(playerId, lotId) ? 'ok' : 'gone';
+    } else if (req.method !== 'GET' || lotId !== null) {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    sendJson(res, 200, { ...market.describe(getTrader(playerId)), result });
+  };
+
+  /** Выключатель барахолки и список проверяющих. Остальным сервер отвечает так, будто этой страницы нет */
+  const handleMarketAdmin = async (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
+    if (req.method === 'PUT') {
+      const { open, friendId, tester } = (await readJson(req)) ?? {};
+      if (typeof open === 'boolean') {
+        market.setOpen(open);
+      } else {
+        const friend = Number.isSafeInteger(friendId) ? friends.getFriend(playerId, friendId) : null;
+        if (!friend || typeof tester !== 'boolean') throw new HttpError(400, 'bad_request');
+        market.setTester(friend.playerId, tester);
+      }
+    } else if (req.method !== 'GET') {
+      throw new HttpError(405, 'method_not_allowed');
+    }
+    const report = market.report();
+    sendJson(res, 200, {
+      ...report,
+      pairs: report.pairs.map(({ players, deals }) => ({ names: players.map((id) => friends.getName(id)), deals })),
+      friends: friends.list(playerId).map(({ id, name }) => ({ id, name, isTester: market.isTester(friends.getFriend(playerId, id)!.playerId) })),
+    });
+  };
+
   /** Подарочные коды владельца. Остальным сервер отвечает так, будто этой страницы нет */
   const handleCodes = async (req: IncomingMessage, res: ServerResponse, id: number | null) => {
     const { playerId } = authorize(req);
@@ -364,6 +417,9 @@ export const createApp = ({
     if (pathname === '/api/rarity') return handleRarity(req, res);
     const codesPath = /^\/api\/admin\/codes(?:\/(\d{1,15}))?$/.exec(pathname);
     if (codesPath) return handleCodes(req, res, codesPath[1] ? Number(codesPath[1]) : null);
+    const marketPath = /^\/api\/market(?:\/(\d{1,15}))?$/.exec(pathname);
+    if (marketPath) return handleMarket(req, res, marketPath[1] ? Number(marketPath[1]) : null);
+    if (pathname === '/api/admin/market') return handleMarketAdmin(req, res);
     if (pathname === '/api/admin/dev') return handleDevMode(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);

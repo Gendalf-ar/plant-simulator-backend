@@ -142,16 +142,27 @@ export const createJournal = (db: DatabaseSync) => {
 
     getStored,
 
-    /** Забирает вещь у игрока на склад. nonce – номер запроса: повтор ничего не заберёт */
-    hold(playerId: number, data: SaveData, item: DealItem, nonce: string): 'ok' | 'no_item' {
-      const reason = `hold:${nonce}`;
-      if (has.get(playerId, reason)) return 'ok';
-      if (!Number.isSafeInteger(item.count) || item.count < 1 || readOwned(playerId, data, item.id).count < item.count) return 'no_item';
+    /** Сколько у игрока таких вещей вместе со сделками, которых в его саду ещё нет */
+    countOwned: (playerId: number, data: SaveData, itemId: string): number => readOwned(playerId, data, itemId).count,
+
+    /** Записи, которые сад учёл между двумя сохранениями */
+    listBetween: (playerId: number, from: number, to: number): JournalEntry[] => listAfter(playerId, from, -1).filter((entry) => entry.id <= to),
+
+    /** Кладёт на склад новую вещь. Возвращает её номер там */
+    stock: (ownerId: number, item: DealItem): number => Number(store.get(ownerId, JSON.stringify(item))!.id),
+
+    /** Убирает вещь со склада насовсем */
+    discard: (storageId: number) => void unstore.run(storageId),
+
+    /** Забирает вещь у игрока на склад. Возвращает её номер там или null, если такой вещи у игрока нет */
+    hold(playerId: number, data: SaveData, item: DealItem): number | null {
+      if (!Number.isSafeInteger(item.count) || item.count < 1 || readOwned(playerId, data, item.id).count < item.count) return null;
+      let storageId = 0;
       inTransaction(db, () => {
-        store.get(playerId, JSON.stringify(item));
-        write(playerId, reason, 0, [{ ...item, count: -item.count }]);
+        storageId = Number(store.get(playerId, JSON.stringify(item))!.id);
+        write(playerId, `hold:${storageId}`, 0, [{ ...item, count: -item.count }]);
       });
-      return 'ok';
+      return storageId;
     },
 
     /** Возвращает вещь со склада хозяину */
@@ -178,7 +189,8 @@ export const createJournal = (db: DatabaseSync) => {
       inTransaction(db, () => {
         unstore.run(storageId);
         write(buyerId, reason, -price, [stored.item]);
-        write(stored.ownerId, `sold:${storageId}`, price - fee, []);
+        // У лотов самой игры хозяина нет, их монеты просто исчезают
+        if (stored.ownerId > 0) write(stored.ownerId, `sold:${storageId}`, price - fee, []);
       });
       return 'ok';
     },
