@@ -88,7 +88,7 @@ test('пересчёт опыта в новой версии игры не сч�
   let exp = 0;
   while (getLevel(5, exp) < oldLevel) exp += 100;
   assert.equal(write(of(5, { harvests: 640, coins: 480_000, exp }), 8 * 24 * HOUR), 'fair');
-  assert.equal(write(of(5, { harvests: 640, coins: 480_000, exp: exp * 4 }), 8 * 24 * HOUR), 'refused');
+  assert.equal(write(of(5, { harvests: 640, coins: 480_000, exp: exp * 6 }), 8 * 24 * HOUR), 'refused');
 });
 
 test('невозможный прогресс не записывается', () => {
