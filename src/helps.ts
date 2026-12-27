@@ -28,7 +28,7 @@ export type HelpResult = 'helped' | 'wait' | 'limit' | 'full' | 'empty';
 const getCoins = (level: number) => 10 + 5 * Math.min(MAX_REWARD_LEVEL, Math.max(1, Math.floor(level) || 1));
 
 const PLANT_STAGES = ['seed', 'sprout', 'vegetative', 'flowering', 'fruiting'];
-const VARIETIES = ['tomato', 'pepper', 'cucumber', 'weed', 'cactus'];
+const VARIETIES = ['tomato', 'pepper', 'cucumber', 'weed', 'cactus', 'strawberry', 'basil', 'mint', 'sunflower'];
 const DISEASES = ['phytophthora', 'aphids'];
 const DECOR_PLACES = ['view', 'fence', 'path', 'wall', 'rug', 'garland', 'left', 'right'];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
