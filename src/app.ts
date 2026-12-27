@@ -168,6 +168,7 @@ export const createApp = ({
     reminders.plan(playerId, plan);
     const isFair = verdict === 'fair';
     if (isFair) stats.addHarvests(playerId, data.game.state.profile.totalHarvests);
+    if (isFair && previous) stats.addCoins(data.game.state.profile.coins - previous.data.game.state.profile.coins - dealCoins);
     if (isFair && data.game.state.profile.totalHarvests >= 1) friends.rewardInviter(playerId);
     if (isFair && fairness.isFair(playerId)) rarity.awardSave(playerId, data);
     sendJson(res, 200, { revision, now: Date.now() });
@@ -337,6 +338,14 @@ export const createApp = ({
     });
   };
 
+  /** Цифры игры. Остальным сервер отвечает так, будто этой страницы нет */
+  const handleStats = (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
+    if (req.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+    sendJson(res, 200, stats.report(Date.now(), fairness.countCheaters()));
+  };
+
   /** Подарочные коды владельца. Остальным сервер отвечает так, будто этой страницы нет */
   const handleCodes = async (req: IncomingMessage, res: ServerResponse, id: number | null) => {
     const { playerId } = authorize(req);
@@ -420,6 +429,7 @@ export const createApp = ({
     const marketPath = /^\/api\/market(?:\/(\d{1,15}))?$/.exec(pathname);
     if (marketPath) return handleMarket(req, res, marketPath[1] ? Number(marketPath[1]) : null);
     if (pathname === '/api/admin/market') return handleMarketAdmin(req, res);
+    if (pathname === '/api/admin/stats') return handleStats(req, res);
     if (pathname === '/api/admin/dev') return handleDevMode(req, res);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);

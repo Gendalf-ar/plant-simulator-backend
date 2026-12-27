@@ -229,6 +229,9 @@ test('через сервер: владелец пускает друга, то�
   await put(OWNER, 0, garden(100, { [LAMP]: 3 }));
   await put(2, 0, garden(5000));
   assert.equal((await api(2, 'GET', '/admin/market')).status, 404);
+  assert.equal((await api(2, 'GET', '/admin/stats')).status, 404);
+  assert.equal((await api(OWNER, 'GET', '/admin/stats')).body.days.length, 14);
+  assert.equal((await api(OWNER, 'PUT', '/admin/stats', {})).status, 405);
   assert.equal((await api(2, 'PUT', '/admin/market', { open: true })).status, 404);
   assert.equal((await api(2, 'GET', '/market')).body.isOpen, false);
   app.friends.accept(2, 'И2', app.friends.getInviteCode(OWNER)!);

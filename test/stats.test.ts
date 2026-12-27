@@ -175,3 +175,40 @@ test('статистику видит только владелец', async () =
   assert.match((await ask(2, '/stats'))!, /Команды/);
   assert.match((await ask(2, '/id'))!, /: 2$/);
 });
+
+test('страница владельца: монеты, уровни и покупки без имён', () => {
+  const db = openDatabase(':memory:');
+  // База, созданная до появления монет в статистике
+  db.exec(`CREATE TABLE daily_stats (day TEXT PRIMARY KEY, players INTEGER NOT NULL DEFAULT 0, newcomers INTEGER NOT NULL DEFAULT 0,
+    back_next_day INTEGER NOT NULL DEFAULT 0, back_in_week INTEGER NOT NULL DEFAULT 0, harvests INTEGER NOT NULL DEFAULT 0) STRICT;
+    INSERT INTO daily_stats VALUES ('2026-11-30', 4, 0, 0, 0, 7)`);
+  const saves = createSaves(db);
+  const put = (id: number, level: number, coins: number, items: string[]) => {
+    const data = save(1, level, ['tomato-cherry']);
+    data.game.state.profile.coins = coins;
+    Object.assign(data.game.state, { inventory: items.map((item) => ({ id: item, quantity: 1 })) });
+    saves.put(id, 0, 'a', data, START);
+  };
+  const stats = createStats(db);
+  put(1, 2, 100, ['led-t3', 'led-t3', 'pot-small']);
+  put(2, 7, 900, ['led-t3', 'pot-large']);
+  put(3, 30, 500, []);
+  for (const id of [1, 2, 3]) stats.visit(id, START);
+  stats.addCoins(300, START);
+  stats.addCoins(-120.4, START);
+  stats.addCoins(0, START);
+  const today = stats.report(START, 1);
+  assert.equal(today.days.length, 14);
+  assert.deepEqual(today.days.at(-1), { day: '2026-12-01', players: 3, newcomers: 3, harvests: 0, earned: 300, spent: 120 });
+  assert.equal(today.days.at(-2)!.harvests, 7);
+  assert.equal(today.medianCoins, 500);
+  assert.deepEqual(today.items, [{ id: 'led-t3', players: 2 }, { id: 'pot-large', players: 1 }]);
+  assert.deepEqual(today.strains, [{ id: 'tomato-cherry', count: 3 }]);
+  assert.deepEqual(today.levels.filter((g) => g.players).map((g) => [g.from, g.to, g.players, g.gone]), [[1, 2, 1, 0], [6, 9, 1, 0], [25, null, 1, 0]]);
+  stats.visit(1, START + 8 * DAY);
+  const later = stats.report(START + 8 * DAY);
+  assert.deepEqual(later.levels.filter((g) => g.gone).map((g) => g.from), [6, 25]);
+  const empty = openDatabase(':memory:');
+  createSaves(empty);
+  assert.equal(createStats(empty).report(START).medianCoins, 0);
+});
