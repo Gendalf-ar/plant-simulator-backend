@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
+import { createDevMode } from '../src/devMode.ts';
 import { createFairness, getLevel } from '../src/fairness.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { createContest } from '../src/contest.ts';
@@ -24,7 +25,7 @@ const saves = createSaves(db);
 const reminders = createReminders(db);
 const friends = createFriends(db);
 const fairness = createFairness(db);
-const server = createApp({ stats: createStats(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ devMode: createDevMode(db, saves), stats: createStats(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db), saves, reminders, friends, fairness, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 
 before(async () => {

@@ -6,6 +6,7 @@ import { createApp } from '../src/app.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { createContest } from '../src/contest.ts';
 import { openDatabase } from '../src/database.ts';
+import { createDevMode } from '../src/devMode.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
 import { HELPS_PER_DAY } from '../src/helps.ts';
@@ -26,7 +27,7 @@ const reminders = createReminders(db);
 const friends = createFriends(db);
 const parts = { stats: createStats(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db), fairness: createFairness(db) };
 const removePlayer = createPlayerRemoval(db);
-const server = createApp({ ...parts, saves, reminders, friends, removePlayer, botToken: TOKEN });
+const server = createApp({ devMode: createDevMode(db, saves), ...parts, saves, reminders, friends, removePlayer, botToken: TOKEN });
 let base = '';
 
 before(async () => {

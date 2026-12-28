@@ -67,8 +67,11 @@ const CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_LENGTH = 8;
 const NONCE = /^[\w-]{8,64}$/;
 
+/** Такой код открывает не вещь, а бета-режим */
+export const BETA_CODE = 'beta';
+
 export interface CodeInput {
-  /** Номер вещи из лавки или null, если дарят жетоны */
+  /** Номер вещи из лавки, BETA_CODE или null, если дарят жетоны */
   itemId: string | null;
   tokens: number;
   /** Сколько игроков могут ввести код */
@@ -78,7 +81,7 @@ export interface CodeInput {
 
 export const parseCode = (value: unknown): CodeInput | null => {
   const { itemId = null, tokens = 0, uses = 1, note = '' } = (value ?? {}) as Record<string, unknown>;
-  if (itemId !== null && !findItem(itemId)) return null;
+  if (itemId !== null && itemId !== BETA_CODE && !findItem(itemId)) return null;
   if (!Number.isInteger(tokens) || (tokens as number) < 0 || (tokens as number) > 50 || (itemId === null) === (tokens === 0)) return null;
   if (!Number.isInteger(uses) || (uses as number) < 1 || (uses as number) > 100) return null;
   if (typeof note !== 'string' || note.length > 100) return null;
@@ -157,6 +160,9 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
   const addCode = db.prepare('INSERT INTO codes (code, item_id, tokens, uses, note, created_at) VALUES (?, ?, ?, ?, ?, ?)');
   const removeCode = db.prepare('DELETE FROM codes WHERE id = ?');
   const forgetUses = db.prepare('DELETE FROM code_uses WHERE code_id = ?');
+  const isTester = db.prepare('SELECT 1 FROM beta_testers WHERE player_id = ?');
+  const addTester = db.prepare('INSERT INTO beta_testers VALUES (?, ?)');
+  const removeTesters = db.prepare('DELETE FROM beta_testers WHERE code_id = ?');
 
   /** Записывает вещь и её номер в журнал. Вызывать внутри транзакции */
   const deliver = (playerId: number, item: RarityItem, price: number, nonce: string) =>
@@ -241,6 +247,8 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
         return { result: 'unknown' };
       }
       const id = Number(code.id);
+      const isBeta = code.item_id === BETA_CODE;
+      if (isBeta && isTester.get(playerId)) return { result: 'owned', itemId: BETA_CODE };
       if (isUsedBy.get(id, playerId) || Number(code.used) >= Number(code.uses)) return { result: 'used' };
       const item = findItem(code.item_id);
       // Код остаётся целым: его можно отдать другу
@@ -249,14 +257,16 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
       inTransaction(db, () => {
         addUse.run(id, playerId);
         countUse.run(id);
-        if (item) deliver(playerId, item, 0, `code:${id}`);
+        if (isBeta) addTester.run(playerId, id);
+        else if (item) deliver(playerId, item, 0, `code:${id}`);
         else addTokens.run(playerId, `code:${id}`, 'code', weekOf(nowMs), tokens);
       });
+      if (isBeta) return { result: 'ok', itemId: BETA_CODE };
       return item ? { result: 'ok', itemId: item.id } : { result: 'ok', tokens };
     },
 
     listCodes: () => ({
-      items: ALL_ITEMS.map(({ id, kind }) => ({ id, kind })),
+      items: [{ id: BETA_CODE, kind: 'beta' }, ...ALL_ITEMS.map(({ id, kind }) => ({ id, kind }))],
       codes: listCodes.all().map((row) => ({
         id: Number(row.id), code: String(row.code), itemId: row.item_id === null ? null : String(row.item_id), tokens: Number(row.tokens),
         uses: Number(row.uses), used: Number(row.used), note: String(row.note), createdAt: Number(row.created_at),
@@ -271,10 +281,11 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
       return true;
     },
 
-    /** Подарки, которые по коду уже получили, остаются у игроков */
+    /** Подарки, которые по коду уже получили, остаются у игроков. Бета-режим включить снова уже нельзя, а выйти из него можно */
     removeCode: (id: number) => inTransaction(db, () => {
       removeCode.run(id);
       forgetUses.run(id);
+      removeTesters.run(id);
     }),
   };
 };

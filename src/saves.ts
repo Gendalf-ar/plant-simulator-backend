@@ -61,6 +61,13 @@ export const createSaves = (db: DatabaseSync) => {
       saved_at INTEGER NOT NULL,
       data TEXT NOT NULL
     ) STRICT;
+    -- Обычные сады тех, кто сейчас играет в пробном: владелец и бета-тестеры
+    CREATE TABLE IF NOT EXISTS dev_saves (player_id INTEGER PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    -- Кто ввёл код бета-тестера и какой
+    CREATE TABLE IF NOT EXISTS beta_testers (player_id INTEGER PRIMARY KEY, code_id INTEGER NOT NULL) STRICT;
+    -- Настоящий прогресс: статистика и список друзей не должны видеть пробные сады
+    CREATE VIEW IF NOT EXISTS real_saves AS
+      SELECT s.player_id, s.saved_at, coalesce(d.data, s.data) AS data FROM saves s LEFT JOIN dev_saves d USING (player_id);
   `);
   const select = db.prepare('SELECT revision, device, saved_at, data FROM saves WHERE player_id = ?');
   const insert = db.prepare('INSERT INTO saves VALUES (?, 1, ?, ?, ?) ON CONFLICT DO NOTHING');

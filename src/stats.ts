@@ -85,23 +85,23 @@ export const createStats = (db: DatabaseSync) => {
   const total = db.prepare('SELECT count(*) AS n FROM visits');
   const levels = db.prepare(`
     SELECT count(*) AS n, coalesce(sum(level >= 5), 0) AS five, coalesce(sum(level >= 10), 0) AS ten, coalesce(sum(level >= 18), 0) AS top
-    FROM (SELECT json_extract(data, '$.game.state.profile.level') AS level FROM saves)
+    FROM (SELECT json_extract(data, '$.game.state.profile.level') AS level FROM real_saves)
   `);
   const strains = db.prepare(`
     SELECT CAST(json_extract(plant.value, '$.strainId') AS TEXT) AS strain, count(*) AS n
-    FROM saves, json_each(saves.data, '$.plants.state.plants') AS plant
+    FROM real_saves AS saves, json_each(saves.data, '$.plants.state.plants') AS plant
     WHERE json_extract(plant.value, '$.strainId') IS NOT NULL
     GROUP BY strain ORDER BY n DESC, strain LIMIT 5
   `);
   const selectDay = db.prepare('SELECT players, newcomers, harvests, earned, spent FROM daily_stats WHERE day = ?');
   const playerLevels = db.prepare(`
     SELECT CAST(json_extract(data, '$.game.state.profile.level') AS INTEGER) AS level, last_day < ? AS gone
-    FROM saves JOIN visits USING (player_id)
+    FROM real_saves JOIN visits USING (player_id)
   `);
-  const coins = db.prepare("SELECT CAST(json_extract(data, '$.game.state.profile.coins') AS REAL) AS coins FROM saves ORDER BY coins");
+  const coins = db.prepare("SELECT CAST(json_extract(data, '$.game.state.profile.coins') AS REAL) AS coins FROM real_saves ORDER BY coins");
   const items = db.prepare(`
     SELECT CAST(json_extract(item.value, '$.id') AS TEXT) AS item_id, count(DISTINCT player_id) AS players
-    FROM saves, json_each(saves.data, '$.game.state.inventory') AS item
+    FROM real_saves AS saves, json_each(saves.data, '$.game.state.inventory') AS item
     WHERE json_extract(item.value, '$.quantity') > 0
     GROUP BY item_id ORDER BY players DESC, item_id
   `);

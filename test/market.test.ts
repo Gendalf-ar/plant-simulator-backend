@@ -6,6 +6,7 @@ import { createApp } from '../src/app.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { createContest } from '../src/contest.ts';
 import { openDatabase } from '../src/database.ts';
+import { createDevMode } from '../src/devMode.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createFriends } from '../src/friends.ts';
 import { createJournal } from '../src/journal.ts';
@@ -47,7 +48,7 @@ const garden = (coins: number, items: Record<string, number> = {}, { applied = 0
   plants: { state: { plants }, version: 0 },
 }) as unknown as SaveData;
 const trader = (id: number, data: SaveData | null, more: Partial<Trader> = {}): Trader =>
-  ({ id, data, isFair: true, since: 0, isOwner: false, isDev: false, ...more });
+  ({ id, data, isFair: true, since: 0, isOwner: false, isTrial: false, ...more });
 const openInfo = (info: ReturnType<ReturnType<typeof createMarket>['describe']>) => {
   assert.ok(info.isOpen);
   return info;
@@ -202,7 +203,7 @@ test('лоты игры: по одному на каждый круг уровн
 
 const app = create();
 const server = createApp({
-  ...app, rarity: createRarity(app.db, app.journal), stats: createStats(app.db), contest: createContest(app.db), channelRewards: createChannelRewards(app.db),
+  devMode: createDevMode(app.db, createSaves(app.db)), ...app, rarity: createRarity(app.db, app.journal), stats: createStats(app.db), contest: createContest(app.db), channelRewards: createChannelRewards(app.db),
   ads: createAds(app.db), removePlayer: createPlayerRemoval(app.db), ownerId: OWNER, botToken: TOKEN,
 });
 let base = '';

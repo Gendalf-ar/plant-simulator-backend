@@ -60,8 +60,8 @@ export interface AppOptions {
   /** Сделки и выдачи: сад, в котором последних нет, сервер не примет */
   journal: Journal;
   market: Market;
-  /** Режим разработчика для владельца */
-  devMode?: DevMode;
+  /** Пробный сад: режим разработчика и бета-режим */
+  devMode: DevMode;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
   ownerId?: number;
   /** Каналы, подписку на которые бот может проверить */
@@ -128,7 +128,7 @@ export const createApp = ({
     if (req.method === 'GET') {
       stats.visit(playerId);
       market.sweep();
-      sendJson(res, 200, { save: saves.get(playerId), journal: journal.getLast(playerId), now: Date.now() });
+      sendJson(res, 200, { save: saves.get(playerId), journal: journal.getLast(playerId), isTester: devMode.isTester(playerId), now: Date.now() });
       return;
     }
     if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
@@ -153,14 +153,20 @@ export const createApp = ({
     }
     // Запись пришлось применять через силу: вещи или монет в саду уже не было
     if (forced === true) journal.count('forced');
-    const isDev = playerId === ownerId && !!devMode?.covers(playerId, data);
+    const kind = devMode.classify(playerId, data, previous?.data ?? null);
+    if (kind === 'alien') {
+      sendJson(res, 422, { save: previous, now: Date.now() });
+      return;
+    }
+    const isTrial = kind === 'trial';
     const dealCoins = journal.sumCoins(playerId, previous ? getApplied(previous.data) : 0, getApplied(data));
-    const verdict = isDev ? 'suspicious' : fairness.check(playerId, data, previous?.data ?? null, Date.now(), dealCoins);
+    const verdict = isTrial ? 'suspicious' : fairness.check(playerId, data, previous?.data ?? null, Date.now(), dealCoins);
     if (verdict === 'refused') {
       sendJson(res, 422, { save: previous, now: Date.now() });
       return;
     }
-    if (!isDev) market.watch(playerId, data, previous?.data ?? null);
+    if (!isTrial) devMode.forget(playerId);
+    if (!isTrial) market.watch(playerId, data, previous?.data ?? null);
     const { profile } = data.game.state;
     // Уровень видят друзья, поэтому считаем его сами
     if (data.game.version > 4) profile.level = Math.min(profile.level, getLevel(data.game.version, profile.experience));
@@ -209,11 +215,12 @@ export const createApp = ({
       sendJson(res, 200, { name: friend.name, level, ...describeGarden(save, friends.helps.isWatered(friend.playerId, save.savedAt)) });
       return;
     }
-    const mine = saves.get(playerId);
+    // Награды считаем по обычным садам, даже если кто-то сейчас в пробном
+    const mine = devMode.getReal(playerId);
     const isRewarded = !!mine && fairness.isFair(playerId) && fairness.isFair(friend.playerId);
     const result = friends.helps.help(
-      { id: playerId, level: mine?.data.game.state.profile.level ?? 1 },
-      { id: friend.playerId, level: save.data.game.state.profile.level, plants: (save.data.plants.state.plants as unknown[]).length },
+      { id: playerId, level: mine?.game.state.profile.level ?? 1 },
+      { id: friend.playerId, level: devMode.getReal(friend.playerId)!.game.state.profile.level, plants: (save.data.plants.state.plants as unknown[]).length },
       isRewarded,
     );
     if (result === 'helped' && isRewarded) rarity.awardHelp(playerId);
@@ -262,6 +269,8 @@ export const createApp = ({
       } else {
         const parsed = parseSettings(settings);
         if (!parsed) throw new HttpError(400, 'bad_settings');
+        // Турнир идёт между обычными садами. Попытки бета-тестера ждут его там
+        if (playerId !== ownerId && devMode.isOn(playerId)) throw new HttpError(403, 'trial');
         if (!contest.press(playerId, parsed)) throw new HttpError(403, 'no_attempts');
         if (saves.get(playerId) && fairness.isFair(playerId)) rarity.awardContest(playerId);
       }
@@ -293,7 +302,7 @@ export const createApp = ({
     const data = saves.get(playerId)?.data ?? null;
     return {
       id: playerId, data, isFair: fairness.isFair(playerId), since: fairness.getSince(playerId),
-      isOwner: playerId === ownerId, isDev: playerId === ownerId && !!data && !!devMode?.covers(playerId, data),
+      isOwner: playerId === ownerId, isTrial: devMode.isOn(playerId),
     };
   };
 
@@ -386,10 +395,11 @@ export const createApp = ({
     sendJson(res, 200, { ads: ads.listAll() });
   };
 
-  /** Включение и выключение режима разработчика. Остальным сервер отвечает так, будто его нет */
-  const handleDevMode = (req: IncomingMessage, res: ServerResponse) => {
+  /** Включение и выключение пробного сада. Кому он не положен, тем сервер отвечает так, будто его нет */
+  const handleTrial = (req: IncomingMessage, res: ServerResponse, isAllowed: (playerId: number) => boolean) => {
     const { playerId } = authorize(req);
-    if (ownerId === undefined || playerId !== ownerId || !devMode) throw new HttpError(404, 'not_found');
+    // Вернуться в свой сад можно и после того, как код удалили
+    if (!isAllowed(playerId) && !(req.method === 'DELETE' && devMode.isOn(playerId))) throw new HttpError(404, 'not_found');
     if (req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'method_not_allowed');
     const isDone = req.method === 'PUT' ? devMode.start(playerId) : devMode.stop(playerId);
     sendJson(res, isDone ? 200 : 409, { save: saves.get(playerId), now: Date.now() });
@@ -430,7 +440,8 @@ export const createApp = ({
     if (marketPath) return handleMarket(req, res, marketPath[1] ? Number(marketPath[1]) : null);
     if (pathname === '/api/admin/market') return handleMarketAdmin(req, res);
     if (pathname === '/api/admin/stats') return handleStats(req, res);
-    if (pathname === '/api/admin/dev') return handleDevMode(req, res);
+    if (pathname === '/api/admin/dev') return handleTrial(req, res, (playerId) => ownerId !== undefined && playerId === ownerId);
+    if (pathname === '/api/beta') return handleTrial(req, res, devMode.isTester);
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);
     if (channelsPath) return handleChannels(req, res, channelsPath[1]);

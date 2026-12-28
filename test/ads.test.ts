@@ -5,6 +5,7 @@ import { createAds, parseAd } from '../src/ads.ts';
 import { createApp } from '../src/app.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { openDatabase } from '../src/database.ts';
+import { createDevMode } from '../src/devMode.ts';
 import { createFairness } from '../src/fairness.ts';
 import { createContest } from '../src/contest.ts';
 import { createFriends } from '../src/friends.ts';
@@ -28,7 +29,7 @@ const start = (ownerId?: number) => {
   const saves = createSaves(db);
   const [friends, reminders, fairness, stats] = [createFriends(db), createReminders(db), createFairness(db), createStats(db)];
   return createApp({
-    saves, friends, reminders, fairness, stats, ads, ownerId, contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db),
+    devMode: createDevMode(db, saves), saves, friends, reminders, fairness, stats, ads, ownerId, contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db),
     removePlayer: createPlayerRemoval(db), botToken: TOKEN,
   });
 };

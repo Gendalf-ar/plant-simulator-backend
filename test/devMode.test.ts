@@ -89,3 +89,73 @@ test('удаление данных стирает и отложенный са�
   await api(OWNER, 'DELETE', '/me');
   assert.equal(db.prepare('SELECT count(*) AS n FROM dev_saves').get()!.n, 0);
 });
+
+const TESTER = 20;
+const makeCode = async (uses: number): Promise<string> => {
+  const { body } = await api(OWNER, 'PUT', '/admin/codes', { itemId: 'beta', tokens: 0, uses, note: 'тест' });
+  return body.codes[0].code;
+};
+const betaSave = (coins: number, level: number, harvests = 0) => {
+  const data = save(coins, undefined, harvests);
+  Object.assign(data.game.state, { betaMode: true });
+  Object.assign(data.game.state.profile, { level, experience: 1e6 });
+  return data;
+};
+
+test('бета-режим: только по коду, обычный сад возвращается', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  await put(TESTER, 0, save(300));
+  assert.equal((await api(TESTER, 'PUT', '/beta')).status, 404);
+  assert.equal((await put(TESTER, 1, betaSave(1e7, 25))).status, 422);
+
+  const code = await makeCode(2);
+  const answer = (await api(TESTER, 'PUT', '/rarity', { code })).body;
+  assert.deepEqual(answer.code, { result: 'ok', itemId: 'beta' });
+  assert.deepEqual(answer.deliveries, []);
+  assert.equal((await api(TESTER, 'PUT', '/rarity', { code })).body.code.result, 'owned');
+  assert.equal((await api(TESTER, 'GET', '/save')).body.isTester, true);
+  assert.equal((await api(TESTER, 'PUT', '/admin/dev')).status, 404, 'режим разработчика не открылся');
+
+  assert.equal((await api(TESTER, 'PUT', '/beta')).status, 200);
+  assert.equal((await put(TESTER, 1, betaSave(1e7, 25, 900))).status, 200);
+  assert.equal(fairness.isFair(TESTER), true);
+
+  // Рейтинг и статистика пробного сада не видят
+  const press = { settings: { temperature: 90, seconds: 100, tons: 2, micron: 75 } };
+  assert.equal((await api(TESTER, 'PUT', '/contest', press)).status, 403);
+  assert.equal((await api(TESTER, 'GET', '/contest')).body.players, 0);
+  assert.equal(db.prepare("SELECT max(json_extract(data, '$.game.state.profile.coins')) AS n FROM real_saves WHERE player_id = ?").get(TESTER)!.n, 300);
+  assert.equal(db.prepare('SELECT harvests FROM visits WHERE player_id = ?').get(TESTER)!.harvests, 0);
+
+  // Пробные миллионы нельзя выдать за обычные
+  assert.equal((await put(TESTER, 2, save(1e7))).status, 422);
+
+  const { status, body } = await api(TESTER, 'DELETE', '/beta');
+  assert.equal(status, 200);
+  assert.equal(body.save.data.game.state.profile.coins, 300);
+  assert.equal((await put(TESTER, body.save.revision, betaSave(1e7, 25))).status, 422);
+  assert.equal((await put(TESTER, body.save.revision, save(310))).status, 200);
+  assert.equal((await api(TESTER, 'PUT', '/contest', press)).status, 200);
+});
+
+test('после удаления кода из пробного сада можно выйти, но не войти снова', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  await put(21, 0, save(100));
+  const code = await makeCode(1);
+  await api(21, 'PUT', '/rarity', { code });
+  await api(21, 'PUT', '/beta');
+  await put(21, 1, betaSave(1e7, 25));
+  const { codes } = (await api(OWNER, 'GET', '/admin/codes')).body;
+  await api(OWNER, 'DELETE', `/admin/codes/${codes[0].id}`);
+  assert.equal((await api(21, 'DELETE', '/beta')).body.save.data.game.state.profile.coins, 100);
+  assert.equal((await api(21, 'PUT', '/beta')).status, 404);
+});
+
+test('друг видит настоящий уровень бета-тестера', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  await api(TESTER, 'PUT', '/beta');
+  const { revision } = (await api(TESTER, 'GET', '/save')).body.save;
+  await put(TESTER, revision, betaSave(1e7, 25));
+  db.prepare('INSERT INTO friendships (inviter_id, friend_id, gift_pending) VALUES (?, ?, 0)').run(8, TESTER);
+  assert.equal((await api(8, 'GET', '/friends')).body.friends[0].level, 1);
+});

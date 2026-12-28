@@ -48,7 +48,7 @@ export interface Trader {
   /** Первая запись на сервере */
   since: number;
   isOwner: boolean;
-  isDev: boolean;
+  isTrial: boolean;
 }
 
 const getOwned = (data: SaveData): Map<string, number> => {
@@ -151,9 +151,9 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
   const canEnter = (trader: Trader) => isOpen() || trader.isOwner || isTester(trader.id);
   const isBlocked = (playerId: number, nowMs: number) => Number(selectWorth.get(playerId)?.blocked_until ?? 0) > nowMs;
 
-  const findProblem = ({ id, data, isFair, since, isDev }: Trader, nowMs: number): AccessProblem | null => {
+  const findProblem = ({ id, data, isFair, since, isTrial }: Trader, nowMs: number): AccessProblem | null => {
     if (!data) return 'no_save';
-    if (isDev) return 'dev';
+    if (isTrial) return 'dev';
     if (!isFair || isBlocked(id, nowMs)) return 'blocked';
     // Проверяющим ждать не нужно: барахолку испытывают на новых аккаунтах
     if (!isOpen()) return null;

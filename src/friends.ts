@@ -86,7 +86,7 @@ export const createFriends = (db: DatabaseSync) => {
       json_array_length(s.data, '$.plants.state.plants') AS plants
     FROM friendships f
     JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
-    LEFT JOIN saves s ON s.player_id = p.player_id
+    LEFT JOIN real_saves s ON s.player_id = p.player_id
     WHERE f.inviter_id = :id OR f.friend_id = :id
     ORDER BY f.id
   `);

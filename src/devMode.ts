@@ -1,27 +1,37 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { SaveData, Saves } from './saves.ts';
 
-/** Отметка в сохранении: оно сделано в режиме разработчика */
-const isDevSave = (data: SaveData) => (data.game.state as { devMode?: unknown }).devMode === true;
+/** Отметка в сохранении: сад пробный, его завели в режиме разработчика или в бета-режиме */
+const isTrialSave = (data: SaveData) => {
+  const { devMode, betaMode } = data.game.state as { devMode?: unknown; betaMode?: unknown };
+  return devMode === true || betaMode === true;
+};
 
 /**
- * Режим разработчика для владельца игры: бесконечные монеты и любой уровень.
+ * Пробный сад: режим разработчика для владельца и бета-режим для тех, кто ввёл код.
  * Обычный сад на это время откладывается и возвращается при выключении
  */
 export const createDevMode = (db: DatabaseSync, saves: Saves) => {
-  db.exec('CREATE TABLE IF NOT EXISTS dev_saves (player_id INTEGER PRIMARY KEY, data TEXT NOT NULL) STRICT');
   const keep = db.prepare('INSERT OR REPLACE INTO dev_saves VALUES (?, ?)');
   const select = db.prepare('SELECT data FROM dev_saves WHERE player_id = ?');
   const remove = db.prepare('DELETE FROM dev_saves WHERE player_id = ?');
+  const selectTester = db.prepare('SELECT 1 FROM beta_testers WHERE player_id = ?');
+
+  const isOn = (playerId: number) => select.get(playerId) !== undefined;
 
   return {
+    /** Игрок ввёл код бета-тестера */
+    isTester: (playerId: number): boolean => selectTester.get(playerId) !== undefined,
+    /** Обычный сад отложен, игрок сейчас в пробном */
+    isOn,
+
     /** Откладывает обычный сад. false – откладывать ещё нечего */
     start(playerId: number): boolean {
       const save = saves.get(playerId);
       if (!save) return false;
       // Повторное включение не должно отложить пробный сад вместо обычного
-      if (!isDevSave(save.data)) keep.run(playerId, JSON.stringify(save.data));
-      return select.get(playerId) !== undefined;
+      if (!isTrialSave(save.data)) keep.run(playerId, JSON.stringify(save.data));
+      return isOn(playerId);
     },
 
     /** Возвращает обычный сад */
@@ -35,8 +45,23 @@ export const createDevMode = (db: DatabaseSync, saves: Saves) => {
       return true;
     },
 
-    /** Эту запись не нужно проверять и учитывать в статистике */
-    covers: (playerId: number, data: SaveData): boolean => isDevSave(data) && select.get(playerId) !== undefined,
+    /**
+     * trial – запись пробного сада: её не проверяют и не учитывают.
+     * alien – пробный сад пытаются выдать за обычный или прислали после выключения
+     */
+    classify(playerId: number, data: SaveData, previous: SaveData | null): 'trial' | 'alien' | 'normal' {
+      if (isTrialSave(data)) return isOn(playerId) ? 'trial' : previous ? 'alien' : 'normal';
+      return previous && isTrialSave(previous) ? 'alien' : 'normal';
+    },
+
+    /** Режим включили, но пробный сад до сервера так и не дошёл: игрок остался в обычном */
+    forget: (playerId: number) => void remove.run(playerId),
+
+    /** Настоящий прогресс игрока: пробный сад не должен влиять на награды других */
+    getReal(playerId: number): SaveData | null {
+      const row = select.get(playerId);
+      return row ? JSON.parse(String(row.data)) : saves.get(playerId)?.data ?? null;
+    },
   };
 };
 
