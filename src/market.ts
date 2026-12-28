@@ -5,6 +5,8 @@ import { GOODS } from './goods.ts';
 import { getApplied } from './journal.ts';
 import type { Journal } from './journal.ts';
 import type { SaveData } from './saves.ts';
+import { checkStrain, countCards, findCard, getOwnPrices, getSeedLevel, getSeedPrice, MAX_OWN_STRAINS } from './strains.ts';
+import type { SoldStrain, StrainProblem } from './strains.ts';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -13,6 +15,10 @@ const DAY_MS = 24 * HOUR_MS;
 /** Цена в процентах от магазинной. Узкий коридор не даёт передать богатство через «горшок за миллион» */
 export const MIN_PERCENT = 60;
 export const MAX_PERCENT = 90;
+/** Семена своих сортов продаются пакетами. Магазинной цены у них нет, поэтому процент – от оценки игры */
+const PACK = 3;
+const SEED_MIN_PERCENT = 100;
+const SEED_MAX_PERCENT = 300;
 /** Эти монеты исчезают */
 const FEE = 0.1;
 const MAX_LOTS = 3;
@@ -36,8 +42,8 @@ const HOUSE = 0;
 const NONCE = /^[\w-]{8,64}$/;
 
 export type AccessProblem = 'level' | 'days' | 'harvests' | 'blocked' | 'dev' | 'no_save';
-export type ListResult = 'ok' | 'closed' | 'bad_request' | 'limit' | 'no_item' | 'in_use' | 'recent';
-export type BuyResult = 'ok' | 'closed' | 'gone' | 'limit' | 'level' | 'no_money';
+export type ListResult = 'ok' | 'closed' | 'bad_request' | 'limit' | 'no_item' | 'in_use' | 'recent' | 'few_seeds' | 'not_yours' | 'hidden' | 'seeds_closed' | StrainProblem;
+export type BuyResult = 'ok' | 'closed' | 'gone' | 'limit' | 'level' | 'no_money' | 'bank_full';
 
 /** Кто торгует и что о нём известно серверу */
 export interface Trader {
@@ -71,8 +77,15 @@ const countInUse = (data: SaveData, itemId: string): number => {
   return Math.max(isEquipped || seated ? 1 : 0, plants.filter((p) => p?.potId === itemId).length);
 };
 
-const getWorth = (data: SaveData): number =>
-  [...getOwned(data)].reduce((sum, [id, count]) => sum + GOODS[id].price * count, data.game.state.profile.coins);
+const getWorth = (data: SaveData): number => {
+  const gear = [...getOwned(data)].reduce((sum, [id, count]) => sum + GOODS[id].price * count, data.game.state.profile.coins);
+  const prices = getOwnPrices(data);
+  const { inventory } = data.game.state as { inventory?: unknown };
+  return (Array.isArray(inventory) ? inventory : []).reduce((sum, item) =>
+    (prices.has(item?.id) && Number.isFinite(item.quantity) && item.quantity > 0 ? sum + prices.get(item.id)! * item.quantity : sum), gear);
+};
+
+const readStrain = (lot: Record<string, unknown>): SoldStrain | undefined => (lot.strain ? JSON.parse(String(lot.strain)) : undefined);
 
 const shuffle = <T>(items: T[]): T[] => {
   for (let i = items.length - 1; i > 0; i--) {
@@ -82,7 +95,7 @@ const shuffle = <T>(items: T[]): T[] => {
   return items;
 };
 
-/** Барахолка: игроки продают оборудование друг другу за игровые монеты. Имени продавца покупатель не видит */
+/** Барахолка: игроки продают оборудование и семена своих сортов друг другу за игровые монеты. Имени продавца покупатель не видит */
 export const createMarket = (db: DatabaseSync, journal: Journal) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS market_lots (
@@ -114,14 +127,25 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       spare REAL NOT NULL,
       blocked_until INTEGER NOT NULL
     ) STRICT;
+    -- Жалобы на названия сортов
+    CREATE TABLE IF NOT EXISTS market_reports (
+      item_id TEXT NOT NULL,
+      player_id INTEGER NOT NULL,
+      PRIMARY KEY (item_id, player_id)
+    ) STRICT;
+    -- Сорта, которые владелец убрал с прилавка
+    CREATE TABLE IF NOT EXISTS market_hidden (item_id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
   `);
+  // Карточка сорта. Базы, созданные до продажи семян, её не знают
+  if (!db.prepare('PRAGMA table_info(market_lots)').all().some((column) => column.name === 'strain')) db.exec('ALTER TABLE market_lots ADD COLUMN strain TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS market_by_item ON market_lots (item_id)');
   const getSetting = db.prepare('SELECT value FROM market_settings WHERE name = ?');
   const setSetting = db.prepare('INSERT OR REPLACE INTO market_settings VALUES (?, ?)');
   const isTesterRow = db.prepare('SELECT 1 FROM market_testers WHERE player_id = ?');
   const addTester = db.prepare('INSERT OR IGNORE INTO market_testers VALUES (?)');
   const dropTester = db.prepare('DELETE FROM market_testers WHERE player_id = ?');
-  const insertLot = db.prepare(`INSERT INTO market_lots (storage_id, seller_id, nonce, item_id, price, fee, opens_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertLot = db.prepare(`INSERT INTO market_lots (storage_id, seller_id, nonce, item_id, price, fee, opens_at, expires_at, strain)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const findByNonce = db.prepare('SELECT 1 FROM market_lots WHERE seller_id = ? AND nonce = ?');
   const selectLot = db.prepare('SELECT * FROM market_lots WHERE id = ?');
   const closeLot = db.prepare('UPDATE market_lots SET state = ?, buyer_id = ?, closed_at = ? WHERE id = ?');
@@ -130,7 +154,7 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
   const countRecent = db.prepare("SELECT count(*) AS n FROM market_lots WHERE buyer_id = ? AND item_id = ? AND state = 'sold' AND closed_at > ?");
   const countPair = db.prepare(`SELECT count(*) AS n FROM market_lots WHERE state = 'sold' AND closed_at > @since
     AND ((seller_id = @a AND buyer_id = @b) OR (seller_id = @b AND buyer_id = @a))`);
-  const selectOffers = db.prepare(`SELECT id, seller_id, item_id, price FROM market_lots
+  const selectOffers = db.prepare(`SELECT id, seller_id, item_id, price, strain FROM market_lots
     WHERE state = 'open' AND seller_id <> ? AND opens_at <= ? AND expires_at > ? ORDER BY id DESC LIMIT 200`);
   const selectMine = db.prepare("SELECT * FROM market_lots WHERE seller_id = ? AND state = 'open' ORDER BY id DESC");
   const selectHistory = db.prepare(`SELECT * FROM market_lots WHERE state <> 'open' AND (seller_id = @id OR buyer_id = @id) ORDER BY closed_at DESC, id DESC LIMIT 10`);
@@ -144,8 +168,24 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
   const countBlocked = db.prepare('SELECT count(*) AS n FROM market_worth WHERE blocked_until > ?');
   const selectPairs = db.prepare(`SELECT min(seller_id, buyer_id) AS a, max(seller_id, buyer_id) AS b, count(*) AS n FROM market_lots
     WHERE state = 'sold' AND seller_id <> 0 AND closed_at > ? GROUP BY a, b HAVING n >= ? ORDER BY n DESC LIMIT 20`);
+  const findOtherSeller = db.prepare('SELECT 1 FROM market_lots WHERE item_id = ? AND seller_id <> ? LIMIT 1');
+  const selectOpenSeeds = db.prepare("SELECT id FROM market_lots WHERE state = 'open' AND strain IS NOT NULL");
+  const selectOpenOf = db.prepare("SELECT id FROM market_lots WHERE state = 'open' AND item_id = ?");
+  const addReport = db.prepare('INSERT OR IGNORE INTO market_reports VALUES (?, ?)');
+  const hasReport = db.prepare('SELECT 1 FROM market_reports WHERE item_id = ? AND player_id = ?');
+  const dropReports = db.prepare('DELETE FROM market_reports WHERE item_id = ?');
+  const selectReported = db.prepare(`SELECT r.item_id, count(*) AS n, (SELECT strain FROM market_lots l WHERE l.item_id = r.item_id AND strain IS NOT NULL ORDER BY id DESC LIMIT 1) AS strain
+    FROM market_reports r WHERE r.item_id NOT IN (SELECT item_id FROM market_hidden) GROUP BY r.item_id ORDER BY n DESC LIMIT 50`);
+  const isHiddenStrain = db.prepare('SELECT 1 FROM market_hidden WHERE item_id = ?');
+  const hideStrain = db.prepare('INSERT OR IGNORE INTO market_hidden VALUES (?, ?)');
+  const showStrain = db.prepare('DELETE FROM market_hidden WHERE item_id = ?');
+  const selectHidden = db.prepare('SELECT item_id, name FROM market_hidden LIMIT 50');
+  const findStrainLot = db.prepare('SELECT strain FROM market_lots WHERE item_id = ? AND strain IS NOT NULL ORDER BY id DESC LIMIT 1');
 
   const isOpen = () => getSetting.get('mode')?.value === 'open';
+  /** Семена открываются отдельно от оборудования. Проверяющие торгуют ими и до этого */
+  const isSeedsOpen = () => getSetting.get('seeds')?.value === 'open';
+  const canTradeSeeds = () => isSeedsOpen() || !isOpen();
   const isTester = (playerId: number) => isTesterRow.get(playerId) !== undefined;
   /** Пока барахолка закрыта, её видят только владелец и те, кого он пустил */
   const canEnter = (trader: Trader) => isOpen() || trader.isOwner || isTester(trader.id);
@@ -186,7 +226,7 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const fits = Object.entries(GOODS).filter(([, good]) => good.level >= from && good.level <= to);
       const [id, { type, price: full }] = fits[Math.floor(Math.random() * fits.length)];
       const price = Math.round((full * (80 + Math.floor(Math.random() * 11))) / 100);
-      insertLot.run(journal.stock(HOUSE, { id, type, count: 1 }), HOUSE, `${day}-${i}`, id, price, 0, nowMs, nowMs + DAY_MS);
+      insertLot.run(journal.stock(HOUSE, { id, type, count: 1 }), HOUSE, `${day}-${i}`, id, price, 0, nowMs, nowMs + DAY_MS, null);
     }));
   };
 
@@ -207,7 +247,7 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const row = selectWorth.get(playerId);
       const from = previous ? getApplied(previous) : 0;
       const traded = journal.listBetween(playerId, from, getApplied(data)).reduce((sum, entry) =>
-        entry.kind === 'deal' ? entry.items.reduce((s, item) => s + (GOODS[item.id]?.price ?? 0) * item.count, sum + entry.coins) : sum, 0);
+        entry.kind === 'deal' ? entry.items.reduce((s, item) => s + (item.strain ? getSeedPrice(item.strain.dna) : GOODS[item.id]?.price ?? 0) * item.count, sum + entry.coins) : sum, 0);
       const gained = getWorth(data) - (previous ? getWorth(previous) : 0) - traded;
       const level = getLevel(data.game.version, previous?.game.state.profile.experience ?? 0) + 1;
       const hourly = getHourlyCoins(level);
@@ -236,17 +276,24 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
         /** Работает только для проверяющих */
         isTest: !isOpen(),
         problem: findProblem(trader, nowMs),
-        rules: { minPercent: MIN_PERCENT, maxPercent: MAX_PERCENT, feePercent: FEE * 100, maxLots: MAX_LOTS, buysPerDay: BUYS_PER_DAY, lotDays: LOT_MS / DAY_MS, resaleDays: RESALE_MS / DAY_MS, ...ACCESS },
+        rules: { minPercent: MIN_PERCENT, maxPercent: MAX_PERCENT, feePercent: FEE * 100, maxLots: MAX_LOTS, buysPerDay: BUYS_PER_DAY, lotDays: LOT_MS / DAY_MS, resaleDays: RESALE_MS / DAY_MS, pack: PACK, seedMinPercent: SEED_MIN_PERCENT, seedMaxPercent: SEED_MAX_PERCENT, ...ACCESS },
+        canTradeSeeds: canTradeSeeds(),
         buysLeft: Math.max(0, BUYS_PER_DAY - Number(countBuys.get(id, nowMs - DAY_MS)!.n)),
         // Случайный порядок: из одинаковых вещей нельзя выбрать лот знакомого
-        lots: shuffle(selectOffers.all(id, nowMs, nowMs).filter((lot) => !isHidden(Number(lot.seller_id))))
-          .map((lot) => ({ id: Number(lot.id), itemId: String(lot.item_id), price: Number(lot.price), level: GOODS[String(lot.item_id)]?.level ?? 1 })),
+        lots: shuffle(selectOffers.all(id, nowMs, nowMs).filter((lot) => !isHidden(Number(lot.seller_id)) && !(lot.strain && hasReport.get(lot.item_id, id))))
+          .map((lot) => {
+            const strain = readStrain(lot);
+            return {
+              id: Number(lot.id), itemId: String(lot.item_id), price: Number(lot.price),
+              level: strain ? getSeedLevel(strain.dna) : GOODS[String(lot.item_id)]?.level ?? 1, ...(strain && { strain }),
+            };
+          }),
         mine: selectMine.all(id).map((lot) => ({
-          id: Number(lot.id), itemId: String(lot.item_id), price: Number(lot.price), fee: Number(lot.fee),
+          id: Number(lot.id), itemId: String(lot.item_id), price: Number(lot.price), fee: Number(lot.fee), name: readStrain(lot)?.name,
           isShown: Number(lot.opens_at) <= nowMs, expiresAt: Number(lot.expires_at),
         })),
         history: selectHistory.all({ id }).map((lot) => ({
-          id: Number(lot.id), itemId: String(lot.item_id), at: Number(lot.closed_at),
+          id: Number(lot.id), itemId: String(lot.item_id), at: Number(lot.closed_at), name: readStrain(lot)?.name,
           kind: lot.state === 'returned' ? 'returned' : Number(lot.seller_id) === id ? 'sold' : 'bought',
           coins: Number(lot.seller_id) === id ? Number(lot.price) - Number(lot.fee) : Number(lot.price),
         })),
@@ -273,8 +320,44 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const opensAt = Math.round(nowMs + delay);
       inTransaction(db, () => {
         const storageId = journal.hold(id, data, { id: itemId, type: good.type, count: 1 })!;
-        insertLot.run(storageId, id, nonce, itemId, price, Math.floor(price * FEE), opensAt, opensAt + LOT_MS);
+        insertLot.run(storageId, id, nonce, itemId, price, Math.floor(price * FEE), opensAt, opensAt + LOT_MS, null);
       });
+      return 'ok';
+    },
+
+    /** Продаёт пакет семян своего сорта. Карточку сервер собирает заново из сада продавца, телефон присылает только номер */
+    listSeeds(trader: Trader, strainId: unknown, percent: unknown, nonce: unknown, nowMs = Date.now()): ListResult {
+      if (!canEnter(trader) || findProblem(trader, nowMs)) return 'closed';
+      if (!canTradeSeeds()) return 'seeds_closed';
+      if (typeof strainId !== 'string' || typeof nonce !== 'string' || !NONCE.test(nonce)) return 'bad_request';
+      if (!Number.isInteger(percent) || (percent as number) < SEED_MIN_PERCENT || (percent as number) > SEED_MAX_PERCENT) return 'bad_request';
+      const { id } = trader;
+      if (findByNonce.get(id, nonce)) return 'ok';
+      if (Number(countOpen.get(id)!.n) >= MAX_LOTS) return 'limit';
+      const data = trader.data!;
+      const card = findCard(data, strainId);
+      if (!card) return 'no_item';
+      // Первым сорт выставляет тот, кто его вывел. Остальные могут продавать только его потомков
+      if (findOtherSeller.get(strainId, id)) return 'not_yours';
+      if (isHiddenStrain.get(strainId)) return 'hidden';
+      const strain = checkStrain(card, nowMs);
+      if (typeof strain === 'string') return strain;
+      if (journal.countOwned(id, data, strainId) < PACK) return 'few_seeds';
+      const price = Math.round((getSeedPrice(strain.dna) * PACK * (percent as number)) / 100);
+      const delay = isOpen() ? MIN_DELAY_MS + Math.random() * (MAX_DELAY_MS - MIN_DELAY_MS) : 0;
+      const opensAt = Math.round(nowMs + delay);
+      inTransaction(db, () => {
+        const storageId = journal.hold(id, data, { id: strainId, type: 'seed', count: PACK, strain })!;
+        insertLot.run(storageId, id, nonce, strainId, price, Math.floor(price * FEE), opensAt, opensAt + LOT_MS, JSON.stringify(strain));
+      });
+      return 'ok';
+    },
+
+    /** Жалоба на название. Пожаловавшийся этот сорт больше не видит */
+    complain(trader: Trader, lotId: unknown): 'ok' | 'gone' {
+      const lot = Number.isSafeInteger(lotId) && canEnter(trader) ? selectLot.get(lotId as number) : undefined;
+      if (!lot?.strain || lot.state !== 'open' || Number(lot.seller_id) === trader.id) return 'gone';
+      addReport.run(lot.item_id, trader.id);
       return 'ok';
     },
 
@@ -287,7 +370,9 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const sellerId = Number(lot?.seller_id);
       if (!lot || lot.state !== 'open' || sellerId === id || Number(lot.opens_at) > nowMs || Number(lot.expires_at) <= nowMs || isPairTired(id, sellerId, nowMs)) return 'gone';
       const data = trader.data!;
-      if ((GOODS[String(lot.item_id)]?.level ?? 1) > data.game.state.profile.level) return 'level';
+      const strain = readStrain(lot);
+      if ((strain ? getSeedLevel(strain.dna) : GOODS[String(lot.item_id)]?.level ?? 1) > data.game.state.profile.level) return 'level';
+      if (strain && countCards(data) >= MAX_OWN_STRAINS && !findCard(data, strain.id)) return 'bank_full';
       if (Number(countBuys.get(id, nowMs - DAY_MS)!.n) >= BUYS_PER_DAY) return 'limit';
       let result: BuyResult = 'gone';
       inTransaction(db, () => {
@@ -311,6 +396,29 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       inTransaction(db, () => {
         setSetting.run('mode', open ? 'open' : 'closed');
         if (!open) takeDownAll(selectAllOpen.all(), nowMs);
+        // Пакеты проверяющих не должны попасть на общий прилавок раньше времени
+        else if (!isSeedsOpen()) takeDownAll(selectOpenSeeds.all(), nowMs);
+      });
+    },
+
+    /** Отдельный выключатель семян. При закрытии пакеты возвращаются хозяевам */
+    setSeedsOpen(open: boolean, nowMs = Date.now()) {
+      inTransaction(db, () => {
+        setSetting.run('seeds', open ? 'open' : 'closed');
+        if (!open) takeDownAll(selectOpenSeeds.all(), nowMs);
+      });
+    },
+
+    /** Решение владельца по жалобам: убрать сорт с прилавка или оставить. Имена предков тоже видны, поэтому убирается весь сорт */
+    judge(itemId: string, hidden: boolean, nowMs = Date.now()) {
+      inTransaction(db, () => {
+        if (hidden) {
+          const lot = findStrainLot.get(itemId);
+          if (!lot) return;
+          hideStrain.run(itemId, readStrain(lot)!.name);
+          takeDownAll(selectOpenOf.all(itemId), nowMs);
+        } else showStrain.run(itemId);
+        dropReports.run(itemId);
       });
     },
 
@@ -322,6 +430,12 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const { deals, coins, burned } = selectReport.get(nowMs - 7 * DAY_MS)!;
       return {
         isOpen: isOpen(),
+        isSeedsOpen: isSeedsOpen(),
+        complaints: selectReported.all().map((row) => {
+          const strain = readStrain(row);
+          return { itemId: String(row.item_id), name: strain?.name ?? '', parents: strain ? [...new Set([strain.motherName, strain.fatherName])] : [], count: Number(row.n) };
+        }),
+        hidden: selectHidden.all().map((row) => ({ itemId: String(row.item_id), name: String(row.name) })),
         lots: Number(countAllOpen.get()!.n),
         deals: Number(deals), coins: Number(coins), burned: Number(burned),
         blocked: Number(countBlocked.get(nowMs)!.n),

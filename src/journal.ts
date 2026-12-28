@@ -1,12 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database.ts';
 import type { SaveData } from './saves.ts';
+import type { SoldStrain } from './strains.ts';
 
 /** Вещь в сделке. type – раздел магазина, у семян seed. Отрицательное число – вещь уходит */
 export interface DealItem {
   id: string;
   type: string;
   count: number;
+  /** Карточка сорта, который вывел игрок: без неё покупатель не узнает, что вырастет */
+  strain?: SoldStrain;
 }
 
 /** Запись в том виде, в каком её получает игра */

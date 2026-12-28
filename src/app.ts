@@ -311,8 +311,10 @@ export const createApp = ({
     const { playerId } = authorize(req);
     let result: string | undefined;
     if (req.method === 'PUT' && lotId === null) {
-      const { itemId, percent, nonce } = (await readJson(req)) ?? {};
-      result = market.list(getTrader(playerId), itemId, percent, nonce);
+      const { itemId, strainId, complain, percent, nonce } = (await readJson(req)) ?? {};
+      if (complain !== undefined) result = market.complain(getTrader(playerId), complain);
+      else if (strainId !== undefined) result = market.listSeeds(getTrader(playerId), strainId, percent, nonce);
+      else result = market.list(getTrader(playerId), itemId, percent, nonce);
     } else if (req.method === 'PUT') {
       result = market.buy(getTrader(playerId), lotId);
     } else if (req.method === 'DELETE' && lotId !== null) {
@@ -328,9 +330,13 @@ export const createApp = ({
     const { playerId } = authorize(req);
     if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
     if (req.method === 'PUT') {
-      const { open, friendId, tester } = (await readJson(req)) ?? {};
+      const { open, seeds, strainId, hidden, friendId, tester } = (await readJson(req)) ?? {};
       if (typeof open === 'boolean') {
         market.setOpen(open);
+      } else if (typeof seeds === 'boolean') {
+        market.setSeedsOpen(seeds);
+      } else if (typeof strainId === 'string' && typeof hidden === 'boolean') {
+        market.judge(strainId, hidden);
       } else {
         const friend = Number.isSafeInteger(friendId) ? friends.getFriend(playerId, friendId) : null;
         if (!friend || typeof tester !== 'boolean') throw new HttpError(400, 'bad_request');

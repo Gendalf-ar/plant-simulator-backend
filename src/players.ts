@@ -16,6 +16,7 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
     'DELETE FROM tokens WHERE player_id = ?',
     'DELETE FROM market_lots WHERE seller_id = ?',
     'UPDATE market_lots SET buyer_id = NULL WHERE buyer_id = ?',
+    'DELETE FROM market_reports WHERE player_id = ?',
     'DELETE FROM market_testers WHERE player_id = ?',
     'DELETE FROM market_worth WHERE player_id = ?',
     'DELETE FROM journal WHERE player_id = ?',
