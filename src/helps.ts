@@ -29,7 +29,7 @@ const getCoins = (level: number) => 10 + 5 * Math.min(MAX_REWARD_LEVEL, Math.max
 
 const PLANT_STAGES = ['seed', 'sprout', 'vegetative', 'flowering', 'fruiting'];
 const VARIETIES = ['tomato', 'pepper', 'cucumber', 'weed', 'cactus', 'strawberry', 'basil', 'mint', 'sunflower'];
-const DISEASES = ['phytophthora', 'aphids'];
+const DISEASES = ['phytophthora', 'mildew', 'aphids', 'mites', 'whitefly'];
 const DECOR_PLACES = ['view', 'fence', 'path', 'wall', 'rug', 'garland', 'left', 'right'];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 /** Что из оборудования видно в саду */
