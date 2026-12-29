@@ -99,6 +99,28 @@ test('команды и кнопки', async () => {
   }
 });
 
+test('ссылка на опыт открывает его и не включает напоминания тем, кто их выключил', async () => {
+  calls = [];
+  const bot = newBot('https://game.example/');
+  reminders.setEnabled(11, false);
+  bot.start();
+  try {
+    // Первый запрос мог остаться от прошлого бота: он забрал бы сообщения себе
+    await until(() => sent('getUpdates').length > 1);
+    const code = '03_19__________tomato-cherny-prince';
+    message(11, `/start e_${code}`);
+    message(12, `/start e_${code}`);
+    message(13, '/start e_"><b>плохая-ссылка-на-опыт');
+    await until(() => sent('sendMessage').length === 3);
+    const urls = sent('sendMessage').map((m) => m.reply_markup.inline_keyboard[0][0].web_app.url);
+    assert.deepEqual(urls, [`https://game.example/lab?try=${code}`, `https://game.example/lab?try=${code}`, 'https://game.example/']);
+    assert.deepEqual([isOn(11), isOn(12)], [false, true]);
+    assert.deepEqual(sent('sendMessage').slice(0, 2).map((m) => m.text.includes('/off')), [false, true]);
+  } finally {
+    await bot.stop();
+  }
+});
+
 test('напоминание приходит один раз, при сбое повторяется, заблокировавшим не пишет', async () => {
   const bot = newBot();
   reminders.setEnabled(1, true);

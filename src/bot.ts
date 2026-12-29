@@ -133,7 +133,17 @@ export const createBot = ({
     const { id } = message.chat;
     const command = message.text?.split(/[\s@]/)[0];
     const name = cleanName(message.from?.first_name);
-    if (command === '/start') {
+    // Знаки проверяет и сама игра, а здесь важно не пустить в адрес ничего лишнего
+    const experiment = command === '/start' && gameUrl ? message.text!.split(/\s+/)[1]?.match(/^e_([\w-]{16,62})$/)?.[1] : undefined;
+    if (experiment) {
+      friends.remember(id, name);
+      const isNew = reminders.greet(id);
+      await call('sendMessage', {
+        chat_id: id,
+        text: `Вам прислали опыт из лаборатории. Растения проживут всю жизнь за полминуты, а вы угадайте, какое даст лучший урожай.\n\nИгра для взрослых, 18+.${isNew ? ' Когда в вашем саду созреет урожай, я напишу. Выключить: /off' : ''}`,
+        reply_markup: { inline_keyboard: [[{ text: '🔬 Открыть опыт', web_app: { url: `${gameUrl!.replace(/\/$/, '')}/lab?try=${experiment}` } }], ...playRow] },
+      });
+    } else if (command === '/start') {
       const code = message.text!.split(/\s+/)[1]?.match(/^f_([\w-]+)$/)?.[1];
       const invite = code ? `\n\n${acceptInvite(id, name, code)}` : '';
       friends.remember(id, name);

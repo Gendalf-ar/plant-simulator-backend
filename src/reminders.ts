@@ -32,6 +32,7 @@ export const createReminders = (db: DatabaseSync) => {
   const add = db.prepare('INSERT INTO reminders VALUES (?, ?, ?)');
   const takeDue = db.prepare('DELETE FROM reminders WHERE at <= ? RETURNING player_id, count');
   const subscribe = db.prepare('INSERT INTO subscribers VALUES (?, ?) ON CONFLICT DO UPDATE SET enabled = excluded.enabled');
+  const subscribeNew = db.prepare('INSERT INTO subscribers (player_id, enabled) VALUES (?, 1) ON CONFLICT DO NOTHING');
   const isEnabled = db.prepare('SELECT 1 FROM subscribers WHERE player_id = ? AND enabled = 1');
 
   return {
@@ -53,6 +54,9 @@ export const createReminders = (db: DatabaseSync) => {
 
     /** Возвращает напоминание, которое не удалось отправить */
     retry: (playerId: number, at: number, count: number) => void add.run(playerId, at, count),
+
+    /** Включает напоминания новому игроку и возвращает true. Кто уже выбрал сам, у того всё остаётся как было */
+    greet: (playerId: number): boolean => subscribeNew.run(playerId).changes > 0,
 
     setEnabled: (playerId: number, enabled: boolean) => void subscribe.run(playerId, Number(enabled)),
   };
