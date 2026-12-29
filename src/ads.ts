@@ -36,6 +36,16 @@ export interface AdInput extends Omit<Ad, 'id' | 'imageVersion'> {
   image?: Image | null;
 }
 
+/** Как часто игроки видят рекламу */
+export interface AdSchedule {
+  /** Пауза между любыми двумя показами */
+  pauseMinutes: number;
+  /** Сколько раз в день игрок видит одно объявление */
+  dailyLimit: number;
+}
+
+const DEFAULT_SCHEDULE: AdSchedule = { pauseMinutes: 10, dailyLimit: 3 };
+
 interface Image {
   type: string;
   data: Buffer;
@@ -69,6 +79,14 @@ const parseImage = (value: unknown): Image | null => {
   if (starts('89504e470d0a1a0a')) return { type: 'image/png', data };
   if (starts('52494646') && data.subarray(8, 12).toString('latin1') === 'WEBP') return { type: 'image/webp', data };
   return null;
+};
+
+const isWhole = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
+
+/** Проверяет частоту показа. null – числа неверные */
+export const parseSchedule = (body: any): AdSchedule | null => {
+  const { pauseMinutes, dailyLimit } = body ?? {};
+  return isWhole(pauseMinutes, 1, 24 * 60) && isWhole(dailyLimit, 1, 20) ? { pauseMinutes, dailyLimit } : null;
 };
 
 /** Проверяет форму владельца. null – что-то заполнено неверно */
@@ -106,6 +124,12 @@ export const createAds = (db: DatabaseSync) => {
       clicks INTEGER NOT NULL,
       PRIMARY KEY (ad_id, day)
     ) STRICT;
+    -- Одна строка на всю игру. Пока владелец ничего не менял, её нет
+    CREATE TABLE IF NOT EXISTS ad_schedule (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      pause_minutes INTEGER NOT NULL,
+      daily_limit INTEGER NOT NULL
+    ) STRICT;
   `);
   const FIELDS = 'id, title, text, button, url, position, legal, image_version AS imageVersion';
   const CURRENT = 'active = 1 AND (until IS NULL OR until >= ?)';
@@ -129,8 +153,19 @@ export const createAds = (db: DatabaseSync) => {
     INSERT INTO ad_stats SELECT id, :day, :shows, :clicks FROM ads WHERE id = :id AND active = 1
     ON CONFLICT DO UPDATE SET shows = shows + :shows, clicks = clicks + :clicks
   `);
+  const getSchedule = db.prepare('SELECT pause_minutes AS pauseMinutes, daily_limit AS dailyLimit FROM ad_schedule');
+  const setSchedule = db.prepare('INSERT OR REPLACE INTO ad_schedule VALUES (1, :pauseMinutes, :dailyLimit)');
 
   return {
+    getSchedule: (): AdSchedule => {
+      const row = getSchedule.get() as unknown as AdSchedule | undefined;
+      return row ? { ...row } : DEFAULT_SCHEDULE;
+    },
+
+    setSchedule({ pauseMinutes, dailyLimit }: AdSchedule) {
+      setSchedule.run({ pauseMinutes, dailyLimit });
+    },
+
     /** Объявления, которые сейчас показываются игрокам */
     listCurrent: (nowMs = Date.now()) => listCurrent.all(dayOf(nowMs)) as unknown as Ad[],
 

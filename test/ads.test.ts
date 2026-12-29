@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import { createAds, parseAd } from '../src/ads.ts';
+import { createAds, parseAd, parseSchedule } from '../src/ads.ts';
 import { createApp } from '../src/app.ts';
 import { createChannelRewards } from '../src/channels.ts';
 import { openDatabase } from '../src/database.ts';
@@ -102,6 +102,34 @@ test('объявление: создать, показать, посчитать
   assert.equal((await fetch(`${bases[0]}/api/ads/${id}/image`)).status, 404);
   assert.equal((await api(OWNER, 'PUT', '/api/admin/ads/999', ad)).status, 404);
   assert.equal((await api(OWNER, 'DELETE', `/api/admin/ads/${id}`)).body.ads.length, 0);
+});
+
+test('частоту показа меняет только владелец, игроки получают её вместе с рекламой', async () => {
+  const path = '/api/admin/ads/schedule';
+  assert.deepEqual((await api(1, 'GET', '/api/ads')).body.schedule, { pauseMinutes: 10, dailyLimit: 3 });
+  const schedule = { pauseMinutes: 60, dailyLimit: 1 };
+  assert.equal((await api(1, 'PUT', path, schedule)).status, 404);
+  assert.equal((await api(OWNER, 'PUT', path, schedule, bases[1])).status, 404);
+  assert.equal((await fetch(bases[0] + path, { method: 'PUT', body: JSON.stringify(schedule) })).status, 401);
+  assert.equal((await api(OWNER, 'GET', path)).status, 405);
+  assert.equal((await api(OWNER, 'PUT', path, { ...schedule, dailyLimit: 0 })).status, 400);
+  assert.deepEqual(ads.getSchedule(), { pauseMinutes: 10, dailyLimit: 3 });
+
+  assert.deepEqual((await api(OWNER, 'PUT', path, schedule)).body, { schedule });
+  assert.deepEqual((await api(1, 'GET', '/api/ads')).body.schedule, schedule);
+  assert.deepEqual((await api(OWNER, 'GET', '/api/admin/ads')).body.schedule, schedule);
+  assert.deepEqual(createAds(db).getSchedule(), schedule);
+  await api(OWNER, 'PUT', path, { pauseMinutes: 5, dailyLimit: 2 });
+  assert.deepEqual(ads.getSchedule(), { pauseMinutes: 5, dailyLimit: 2 });
+});
+
+test('неверная частота не принимается', () => {
+  const good = { pauseMinutes: 1440, dailyLimit: 20 };
+  assert.deepEqual(parseSchedule({ ...good, extra: 1 }), good);
+  for (const change of [{ pauseMinutes: 0 }, { pauseMinutes: 1441 }, { pauseMinutes: 1.5 }, { pauseMinutes: '10' }, { dailyLimit: 0 }, { dailyLimit: 21 }, { dailyLimit: null }]) {
+    assert.equal(parseSchedule({ ...good, ...change }), null, JSON.stringify(change));
+  }
+  assert.equal(parseSchedule(null), null);
 });
 
 test('последний день показа включительно', () => {
