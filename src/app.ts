@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { parseAd } from './ads.ts';
+import { parseAd, parseSchedule } from './ads.ts';
 import type { Ads } from './ads.ts';
 import type { Channel, ChannelRewards } from './channels.ts';
 import { parseSettings } from './contest.ts';
@@ -248,7 +248,7 @@ export const createApp = ({
     const { playerId } = authorize(req);
     if (id === undefined) {
       if (req.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
-      sendJson(res, 200, { ads: ads.listCurrent(), isOwner: playerId === ownerId });
+      sendJson(res, 200, { ads: ads.listCurrent(), schedule: ads.getSchedule(), isOwner: playerId === ownerId });
       return;
     }
     if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
@@ -398,7 +398,18 @@ export const createApp = ({
     } else if (req.method !== 'GET' || id !== null) {
       throw new HttpError(405, 'method_not_allowed');
     }
-    sendJson(res, 200, { ads: ads.listAll() });
+    sendJson(res, 200, { ads: ads.listAll(), schedule: ads.getSchedule() });
+  };
+
+  /** Частота показа рекламы, общая для всех объявлений */
+  const handleAdSchedule = async (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId) throw new HttpError(404, 'not_found');
+    if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
+    const schedule = parseSchedule(await readJson(req));
+    if (!schedule) throw new HttpError(400, 'bad_schedule');
+    ads.setSchedule(schedule);
+    sendJson(res, 200, { schedule: ads.getSchedule() });
   };
 
   /** Включение и выключение пробного сада. Кому он не положен, тем сервер отвечает так, будто его нет */
@@ -451,6 +462,7 @@ export const createApp = ({
     if (pathname === '/api/me') return handlePlayer(req, res);
     const channelsPath = /^\/api\/channels(?:\/(\w{4,32}))?$/.exec(pathname);
     if (channelsPath) return handleChannels(req, res, channelsPath[1]);
+    if (pathname === '/api/admin/ads/schedule') return handleAdSchedule(req, res);
     const adPath = /^\/api\/(admin\/)?ads(?:\/(\d{1,15})(\/image)?)?$/.exec(pathname);
     if (adPath) {
       const id = adPath[2] ? Number(adPath[2]) : undefined;
