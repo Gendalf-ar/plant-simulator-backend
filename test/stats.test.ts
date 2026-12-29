@@ -13,6 +13,7 @@ import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createJournal } from '../src/journal.ts';
 import { createMarket } from '../src/market.ts';
+import { createWheel } from '../src/wheel.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -62,6 +63,7 @@ test('игроки, возвращения и урожаи считаются п
   createRarity(db);
   createFairness(db);
   createReminders(db);
+  createWheel(db, createJournal(db), createRarity(db));
   createMarket(db, createJournal(db));
   createPlayerRemoval(db)(1);
   has(7, 'Всего игроков: 3');
@@ -117,7 +119,7 @@ before(async () => {
   });
   const stats = createStats(db);
   server = createApp({
-    devMode: createDevMode(db, saves), saves, friends, reminders, stats, fairness: createFairness(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db),
+    devMode: createDevMode(db, saves), saves, friends, reminders, stats, fairness: createFairness(db), contest: createContest(db), rarity: createRarity(db), journal: createJournal(db), wheel: createWheel(db, createJournal(db), createRarity(db)), market: createMarket(db, createJournal(db)), channelRewards: createChannelRewards(db), ads: createAds(db),
     removePlayer: createPlayerRemoval(db), getChannels: bot.getChannels, isSubscribed: bot.isSubscribed, botToken: TOKEN,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

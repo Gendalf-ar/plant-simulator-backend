@@ -16,6 +16,7 @@ import { createFriends } from '../src/friends.ts';
 import { createJournal } from '../src/journal.ts';
 import { createMarket } from '../src/market.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createWheel } from '../src/wheel.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -31,7 +32,7 @@ const rarity = createRarity(db, journal);
 const friends = createFriends(db);
 const reminders = createReminders(db);
 const server = createApp({
-  saves, journal, market: createMarket(db, journal), rarity, stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db),
+  saves, journal, market: createMarket(db, journal), wheel: createWheel(db, journal, rarity), rarity, stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db),
   reminders, friends, fairness: createFairness(db), devMode: createDevMode(db, saves),
   removePlayer: createPlayerRemoval(db), ownerId: OWNER, botToken: TOKEN,
 });

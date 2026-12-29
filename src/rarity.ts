@@ -197,6 +197,10 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
       give(playerId, 'help', `${week}:${getEarnedTimes(playerId, 'help', week) + 1}`, nowMs);
     },
 
+    /** Жетоны с колеса удачи. В недельные пределы не входят */
+    addPrize: (playerId: number, reason: string, amount: number, nowMs = Date.now()) =>
+      void addTokens.run(playerId, reason, 'wheel', weekOf(nowMs), amount),
+
     /** Призы событий и заказы из сохранения. Лишнее за неделю не пропадает, а ждёт следующей */
     awardSave(playerId: number, data: SaveData, nowMs = Date.now()) {
       const { orders, eventWeeks } = readActivity(data);

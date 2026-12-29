@@ -11,6 +11,7 @@ import { createJournal } from './journal.ts';
 import { createMarket } from './market.ts';
 import { createPlayerRemoval } from './players.ts';
 import { createRarity } from './rarity.ts';
+import { createWheel } from './wheel.ts';
 import { createReminders } from './reminders.ts';
 import { createSaves } from './saves.ts';
 import { createStats } from './stats.ts';
@@ -43,6 +44,7 @@ const bot = createBot({
   ownerId,
   describeStats: () => `${stats.describe(Date.now(), fairness.countCheaters())}\n\n${journal.describe()}`,
 });
+const rarity = createRarity(db, journal);
 const server = createApp({
   saves,
   reminders,
@@ -53,7 +55,8 @@ const server = createApp({
   ads: createAds(db),
   devMode: createDevMode(db, saves),
   contest: createContest(db),
-  rarity: createRarity(db, journal),
+  rarity,
+  wheel: createWheel(db, journal, rarity),
   journal,
   market: createMarket(db, journal),
   ownerId,

@@ -17,6 +17,7 @@ import { isReminders } from './reminders.ts';
 import type { Reminders } from './reminders.ts';
 import { parseCode } from './rarity.ts';
 import type { Rarity } from './rarity.ts';
+import type { Wheel } from './wheel.ts';
 import { createLimit, getClientAddress } from './requestLimit.ts';
 import { isSaveData } from './saves.ts';
 import type { Saves } from './saves.ts';
@@ -60,6 +61,7 @@ export interface AppOptions {
   /** Сделки и выдачи: сад, в котором последних нет, сервер не примет */
   journal: Journal;
   market: Market;
+  wheel: Wheel;
   /** Пробный сад: режим разработчика и бета-режим */
   devMode: DevMode;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
@@ -107,7 +109,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, market, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, market, wheel, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -298,6 +300,16 @@ export const createApp = ({
     sendJson(res, 200, rarity.describe(playerId));
   };
 
+  /** Колесо удачи: одно вращение в день и выбор главного приза */
+  const handleWheel = async (req: IncomingMessage, res: ServerResponse) => {
+    const { playerId } = authorize(req);
+    const body = req.method === 'PUT' ? ((await readJson(req)) ?? {}) : null;
+    if (!body && req.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+    const spinner = { id: playerId, data: saves.get(playerId)?.data ?? null, isFair: fairness.isFair(playerId), isTrial: devMode.isOn(playerId) };
+    const result = body && (body.choose === undefined ? wheel.spin(spinner) : wheel.choose(spinner, body.choose));
+    sendJson(res, 200, { ...wheel.describe(spinner), ...(result && { result }) });
+  };
+
   const getTrader = (playerId: number): Trader => {
     const data = saves.get(playerId)?.data ?? null;
     return {
@@ -451,6 +463,7 @@ export const createApp = ({
     if (pathname === '/api/save') return handleSave(req, res);
     if (pathname === '/api/contest') return handleContest(req, res);
     if (pathname === '/api/rarity') return handleRarity(req, res);
+    if (pathname === '/api/wheel') return handleWheel(req, res);
     const codesPath = /^\/api\/admin\/codes(?:\/(\d{1,15}))?$/.exec(pathname);
     if (codesPath) return handleCodes(req, res, codesPath[1] ? Number(codesPath[1]) : null);
     const marketPath = /^\/api\/market(?:\/(\d{1,15}))?$/.exec(pathname);

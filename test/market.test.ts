@@ -13,6 +13,7 @@ import { createJournal } from '../src/journal.ts';
 import { createMarket } from '../src/market.ts';
 import type { Trader } from '../src/market.ts';
 import { createPlayerRemoval } from '../src/players.ts';
+import { createWheel } from '../src/wheel.ts';
 import { createRarity } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -205,7 +206,7 @@ test('лоты игры: по одному на каждый круг уровн
 
 const app = create();
 const server = createApp({
-  devMode: createDevMode(app.db, createSaves(app.db)), ...app, rarity: createRarity(app.db, app.journal), stats: createStats(app.db), contest: createContest(app.db), channelRewards: createChannelRewards(app.db),
+  devMode: createDevMode(app.db, createSaves(app.db)), ...app, rarity: createRarity(app.db, app.journal), wheel: createWheel(app.db, app.journal, createRarity(app.db, app.journal)), stats: createStats(app.db), contest: createContest(app.db), channelRewards: createChannelRewards(app.db),
   ads: createAds(app.db), removePlayer: createPlayerRemoval(app.db), ownerId: OWNER, botToken: TOKEN,
 });
 let base = '';
@@ -407,4 +408,14 @@ test('база без карточек сортов дополняется са�
   db.exec('DROP INDEX market_by_item; ALTER TABLE market_lots DROP COLUMN strain');
   createMarket(db, journal);
   assert.ok(db.prepare('PRAGMA table_info(market_lots)').all().some((c) => c.name === 'strain'));
+});
+
+test('выигранное на колесе не выставить, купленную такую же вещь – можно', () => {
+  const m = create();
+  m.market.setTester(5, true);
+  m.journal.grant(5, 'wheel:1', 0, [{ id: LAMP, type: 'light', count: 1 }]);
+  assert.equal(m.market.list(trader(5, garden(0)), LAMP, 80, 'nonce-0001'), 'won');
+  // Одна своя и одна выигранная: продаётся только своя
+  assert.equal(m.market.list(trader(5, garden(0, { [LAMP]: 1 })), LAMP, 80, 'nonce-0002'), 'ok');
+  assert.equal(m.market.list(trader(5, garden(0, { [LAMP]: 1 })), LAMP, 80, 'nonce-0003'), 'won');
 });

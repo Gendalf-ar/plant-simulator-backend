@@ -12,6 +12,7 @@ import { createFriends } from '../src/friends.ts';
 import { createPlayerRemoval } from '../src/players.ts';
 import { createJournal } from '../src/journal.ts';
 import { createMarket } from '../src/market.ts';
+import { createWheel } from '../src/wheel.ts';
 import { createRarity, parseCode, RARITY_SETS } from '../src/rarity.ts';
 import { createReminders } from '../src/reminders.ts';
 import { createSaves } from '../src/saves.ts';
@@ -28,7 +29,7 @@ const friends = createFriends(db);
 const reminders = createReminders(db);
 const rarity = createRarity(db);
 const parts = { stats: createStats(db), contest: createContest(db), channelRewards: createChannelRewards(db), ads: createAds(db), fairness: createFairness(db) };
-const server = createApp({ devMode: createDevMode(db, saves), ...parts, rarity, journal: createJournal(db), market: createMarket(db, createJournal(db)), saves, reminders, friends, ownerId: OWNER, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
+const server = createApp({ devMode: createDevMode(db, saves), ...parts, rarity, journal: createJournal(db), wheel: createWheel(db, createJournal(db), createRarity(db)), market: createMarket(db, createJournal(db)), saves, reminders, friends, ownerId: OWNER, removePlayer: createPlayerRemoval(db), botToken: TOKEN });
 let base = '';
 before(async () => {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

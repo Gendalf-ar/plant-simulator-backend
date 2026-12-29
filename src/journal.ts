@@ -67,6 +67,7 @@ export const createJournal = (db: DatabaseSync) => {
   const add = db.prepare('INSERT INTO journal (player_id, reason, delivery_id, coins, items, created_at) VALUES (?, ?, ?, ?, ?, ?)');
   const has = db.prepare('SELECT 1 FROM journal WHERE player_id = ? AND reason = ?');
   const selectAfter = db.prepare('SELECT id, delivery_id, coins, items FROM journal WHERE player_id = ? AND id > ? ORDER BY id LIMIT ?');
+  const selectWon = db.prepare("SELECT items FROM journal WHERE player_id = ? AND reason LIKE 'wheel:%'");
   const selectLast = db.prepare('SELECT max(id) AS id FROM journal WHERE player_id = ?');
   const selectTop = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'journal'");
   const sumCoins = db.prepare('SELECT coalesce(sum(coins), 0) AS n FROM journal WHERE player_id = ? AND id > ? AND id <= ?');
@@ -108,6 +109,13 @@ export const createJournal = (db: DatabaseSync) => {
   };
 
   return {
+    /** Подарок колеса удачи: монеты и вещи. Второй раз по той же причине не выдаётся */
+    grant: (playerId: number, reason: `wheel:${number}`, coins: number, items: DealItem[]) => write(playerId, reason, coins, items),
+
+    /** Сколько таких вещей игрок выиграл на колесе. Продать их другим игрокам нельзя */
+    countWon: (playerId: number, itemId: string): number =>
+      selectWon.all(playerId).flatMap((row) => JSON.parse(String(row.items)) as DealItem[]).filter((item) => item.id === itemId).reduce((sum, item) => sum + item.count, 0),
+
     /** Вещь из лавки редкостей. Вызывается внутри той же транзакции, что и сама покупка */
     addDelivery: (playerId: number, deliveryId: number) => write(playerId, `delivery:${deliveryId}`, 0, [], deliveryId),
 

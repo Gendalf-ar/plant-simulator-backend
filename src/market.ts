@@ -42,7 +42,7 @@ const HOUSE = 0;
 const NONCE = /^[\w-]{8,64}$/;
 
 export type AccessProblem = 'level' | 'days' | 'harvests' | 'blocked' | 'dev' | 'no_save';
-export type ListResult = 'ok' | 'closed' | 'bad_request' | 'limit' | 'no_item' | 'in_use' | 'recent' | 'few_seeds' | 'not_yours' | 'hidden' | 'seeds_closed' | StrainProblem;
+export type ListResult = 'ok' | 'closed' | 'bad_request' | 'limit' | 'no_item' | 'in_use' | 'won' | 'recent' | 'few_seeds' | 'not_yours' | 'hidden' | 'seeds_closed' | StrainProblem;
 export type BuyResult = 'ok' | 'closed' | 'gone' | 'limit' | 'level' | 'no_money' | 'bank_full';
 
 /** Кто торгует и что о нём известно серверу */
@@ -312,7 +312,8 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
       const owned = journal.countOwned(id, data, itemId);
       if (owned < 1) return 'no_item';
       if (owned - countInUse(data, itemId) < 1) return 'in_use';
-      if (owned - Number(countRecent.get(id, itemId, nowMs - RESALE_MS)!.n) < 1) return 'recent';
+      if (owned - journal.countWon(id, itemId) < 1) return 'won';
+      if (owned - journal.countWon(id, itemId) - Number(countRecent.get(id, itemId, nowMs - RESALE_MS)!.n) < 1) return 'recent';
       const good = GOODS[itemId];
       const price = Math.round((good.price * (percent as number)) / 100);
       // Проверяющему ждать лот незачем
