@@ -33,7 +33,7 @@ const DISEASES = ['phytophthora', 'mildew', 'aphids', 'mites', 'whitefly'];
 const DECOR_PLACES = ['view', 'fence', 'path', 'wall', 'rug', 'garland', 'left', 'right'];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 /** Что из оборудования видно в саду */
-const VISIBLE_EQUIPMENT = ['boxId', 'potId', 'substrateId', 'lightId', 'exhaustId', 'variableExhaustId', 'filterId', 'fanId', 'humidifierId', 'coolerId', 'co2GeneratorId', 'autoWaterId', 'autoFertilizerId'];
+const VISIBLE_EQUIPMENT = ['boxId', 'potId', 'substrateId', 'lightId', 'exhaustId', 'variableExhaustId', 'filterId', 'fanId', 'humidifierId', 'coolerId', 'heaterId', 'co2GeneratorId', 'autoWaterId', 'autoFertilizerId'];
 const MAX_NAME = 40;
 
 type Data = Record<string, unknown>;

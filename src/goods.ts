@@ -42,6 +42,7 @@ export const GOODS: Record<string, { type: string; price: number; level: number 
   'cooler-medium': { type: 'cooler', price: 75000, level: 13 },
   'cooler-large': { type: 'cooler', price: 220000, level: 18 },
   'cooler-split': { type: 'cooler', price: 580000, level: 21 },
+  'heater-gun': { type: 'heater', price: 12000, level: 5 },
   'co2-bag': { type: 'co2', price: 3200, level: 5 },
   'co2-cylinder': { type: 'co2', price: 24000, level: 9 },
   'co2-station': { type: 'co2', price: 140000, level: 15 },

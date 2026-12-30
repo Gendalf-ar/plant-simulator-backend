@@ -58,7 +58,7 @@ export const SUPPLIES: (DealItem & { level: number; until?: number })[] = [
 ];
 
 /** Вещи одной линейки заменяют друг друга: у кого есть большая, тому маленькая не нужна */
-const SINGLE = ['light', 'press', 'climate', 'cooler', 'co2', 'filter', 'freezer', 'humidifier', 'timer'];
+const SINGLE = ['light', 'press', 'climate', 'cooler', 'heater', 'co2', 'filter', 'freezer', 'humidifier', 'timer'];
 const getLine = (id: string) => (SINGLE.includes(GOODS[id].type) ? GOODS[id].type : id.split('-').slice(0, 2).join('-'));
 /** Горшки и земля нужны десятками, один такой предмет подарком не станет */
 const NOT_PRIZES = ['pot', 'substrate'];
