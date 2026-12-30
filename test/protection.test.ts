@@ -164,14 +164,14 @@ test('игрок удаляет все свои данные', async () => {
     assert.doesNotMatch(rows, /:32[,}]|И32/, String(name));
   }
   assert.ok(saves.get(31));
-  // Подарок у пригласившего остался и не выдаётся сверх предела повторными удалениями
+  // Подарок у пригласившего остался и не выдаётся снова после повторных удалений
   assert.deepEqual(friends.listGifts(30).map((g) => [g.coins, g.friendName]), [[100, 'Игрок']]);
   for (let i = 0; i < 25; i++) {
     friends.accept(32, 'И32', code);
     friends.rewardInviter(32);
     createPlayerRemoval(db)(32);
   }
-  assert.equal(friends.listGifts(30).length, 20);
+  assert.equal(friends.listGifts(30).length, 1);
 });
 
 test('защитные заголовки есть у всех ответов', async () => {

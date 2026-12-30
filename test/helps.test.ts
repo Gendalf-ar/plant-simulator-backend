@@ -63,9 +63,9 @@ const befriend = (a: number, b: number) => {
 test('сад видят только друзья, и лишнего в нём нет', async () => {
   const pair = befriend(1, 2);
   assert.equal((await api(1, 'GET', `/friends/${pair}/garden`)).status, 404); // друг ещё не играл
-  await store(2, save([plant, { strainId: '../x', variety: 'tomato', stage: 'seed' }, { ...plant, strainId: 'weed-own-1', variety: 'weed' }, null as any], {
+  await store(2, save([plant, { strainId: '../x', variety: 'tomato', stage: 'seed' }, { ...plant, strainId: 'weed-own-1', variety: 'weed' }, {}], {
     selectedEquipment: { boxId: 'box-open', lightId: '<svg>', targetPH: 6 }, decor: { left: 'gnome', evil: 'x' }, season: 'winter', day: 9,
-    ownStrains: [{ id: 'weed-own-1', name: 'Мой сорт'.repeat(20), note: 'тайная заметка' }], inventory: ['тайна'],
+    ownStrains: [{ id: 'weed-own-1', name: 'Мой сорт'.repeat(20), note: 'тайная заметка' }], inventory: [{ id: 'тайна' }],
   }));
   const { status, body } = await api(1, 'GET', `/friends/${pair}/garden`);
   assert.equal(status, 200);

@@ -15,6 +15,7 @@ import { createWheel } from './wheel.ts';
 import { createReminders } from './reminders.ts';
 import { createSaves } from './saves.ts';
 import { createStats } from './stats.ts';
+import { createTraces } from './traces.ts';
 
 const { BOT_TOKEN, PORT = '3000', HOST = '127.0.0.1', DB_FILE = 'data/game.db', STATIC_DIR, GAME_URL, ALLOWED_ORIGINS = '', CHANNELS = '', OWNER_ID = '' } = process.env;
 
@@ -30,7 +31,8 @@ if (!gameUrl) console.warn('GAME_URL не задан или начинается
 const db = openDatabase(DB_FILE);
 const saves = createSaves(db);
 const reminders = createReminders(db);
-const friends = createFriends(db);
+const traces = createTraces(db, BOT_TOKEN);
+const friends = createFriends(db, traces);
 const fairness = createFairness(db);
 const stats = createStats(db);
 const journal = createJournal(db);
@@ -54,15 +56,15 @@ const server = createApp({
   channelRewards: createChannelRewards(db),
   ads: createAds(db),
   devMode: createDevMode(db, saves),
-  contest: createContest(db),
+  contest: createContest(db, traces),
   rarity,
-  wheel: createWheel(db, journal, rarity),
+  wheel: createWheel(db, journal, rarity, undefined, traces),
   journal,
   market: createMarket(db, journal),
   ownerId,
   getChannels: bot.getChannels,
   isSubscribed: bot.isSubscribed,
-  removePlayer: createPlayerRemoval(db),
+  removePlayer: createPlayerRemoval(db, traces),
   getInviteUrl: bot.getInviteUrl,
   botToken: BOT_TOKEN,
   staticDir: STATIC_DIR || undefined,

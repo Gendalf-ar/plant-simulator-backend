@@ -31,6 +31,11 @@ export interface Save {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** У настоящего сада вложенность около десяти. SQLite глубже тысячи не читает: такая запись ломала бы статистику, списки друзей и запуск сервера */
+const MAX_DEPTH = 50;
+const isShallow = (value: unknown, left = MAX_DEPTH): boolean =>
+  typeof value !== 'object' || value === null || (left > 0 && Object.values(value).every((inner) => isShallow(inner, left - 1)));
+
 /** Больше не бывает. Заодно числа остаются точными */
 const MAX_NUMBER = 1e12;
 /** Мест в самом большом боксе 16, запас – на будущее */
@@ -44,12 +49,16 @@ const isProfile = (value: unknown): value is Profile =>
 const isStoredState = (value: unknown): value is StoredState =>
   isObject(value) && isObject(value.state) && Number.isInteger(value.version);
 
+const isListOfObjects = (value: unknown): value is Record<string, unknown>[] => Array.isArray(value) && value.every(isObject);
+
 export const isSaveData = (value: unknown): value is SaveData =>
   isObject(value) &&
+  isShallow(value) &&
   isStoredState(value.game) &&
   isProfile(value.game.state.profile) &&
+  (value.game.state.inventory === undefined || isListOfObjects(value.game.state.inventory)) &&
   isStoredState(value.plants) &&
-  Array.isArray(value.plants.state.plants) &&
+  isListOfObjects(value.plants.state.plants) &&
   value.plants.state.plants.length <= MAX_PLANTS;
 
 export const createSaves = (db: DatabaseSync) => {

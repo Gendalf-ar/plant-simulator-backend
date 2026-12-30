@@ -31,6 +31,9 @@ const RATE_LIMIT = 120;
 /** Запросов в минуту с одного адреса. Много, потому что у мобильного оператора один адрес на сотни игроков */
 const ADDRESS_LIMIT = 3000;
 
+/** Проверок подписки в минуту: каждая – запрос к Telegram, а он ограничивает бота */
+const CHANNEL_LIMIT = 10;
+
 const SECURITY_HEADERS = {
   // Игра берёт всё со своего адреса. Встраивать её может только Telegram
   'Content-Security-Policy': [
@@ -114,6 +117,7 @@ export const createApp = ({
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
   const addressLimit = createLimit(ADDRESS_LIMIT);
+  const channelLimit = createLimit(CHANNEL_LIMIT);
 
   const authorize = (req: IncomingMessage) => {
     const [scheme, initData] = (req.headers.authorization ?? '').split(/ (.*)/s);
@@ -236,6 +240,7 @@ export const createApp = ({
       if (req.method !== 'PUT') throw new HttpError(405, 'method_not_allowed');
       const channel = channels.find((c) => c.name === name);
       if (!channel) throw new HttpError(404, 'not_found');
+      if (!channelLimit.allow(playerId)) throw new HttpError(429, 'too_many_requests');
       const subscribed = await isSubscribed(name, playerId).catch(() => {
         throw new HttpError(503, 'telegram_unavailable');
       });
@@ -257,7 +262,7 @@ export const createApp = ({
     const { event } = (await readJson(req)) ?? {};
     if (event !== 'show' && event !== 'click') throw new HttpError(400, 'bad_event');
     // Владелец проверяет свои объявления, и отчёт от этого меняться не должен
-    if (playerId !== ownerId) ads.count(id, event);
+    if (playerId !== ownerId) ads.count(id, event, playerId);
     sendJson(res, 200, { ok: true });
   };
 
@@ -507,6 +512,7 @@ export const createApp = ({
   server.on('close', () => {
     playerLimit.stop();
     addressLimit.stop();
+    channelLimit.stop();
   });
   return server;
 };

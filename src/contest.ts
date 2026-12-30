@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { createTraces } from './traces.ts';
 
 const DAY_MS = 24 * 3600 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -95,7 +96,7 @@ export const judge = (settings: ContestSettings, spot: ContestSettings): { quali
 };
 
 /** Недельный турнир: сырьё у всех одинаково хорошее, а качество отжима считает сервер. Вызывается после createFriends */
-export const createContest = (db: DatabaseSync) => {
+export const createContest = (db: DatabaseSync, traces = createTraces(db)) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS contest_weeks (
       week INTEGER PRIMARY KEY,
@@ -164,6 +165,11 @@ export const createContest = (db: DatabaseSync) => {
     }
   };
 
+  /** Попытки, потраченные на этой неделе до удаления данных */
+  const getSpent = (week: number, playerId: number, nowMs: number) => {
+    const trace = traces.get(playerId, nowMs);
+    return trace?.week === week ? trace.attempts : 0;
+  };
   const attemptsOf = (week: number, playerId: number) => listAttempts.all(week, playerId) as unknown as ContestAttempt[];
 
   return {
@@ -184,7 +190,7 @@ export const createContest = (db: DatabaseSync) => {
         strainId,
         kind,
         grams: RAW[kind].grams,
-        attemptsLeft: ATTEMPTS - attempts.length,
+        attemptsLeft: Math.max(0, ATTEMPTS - attempts.length - getSpent(week, playerId, nowMs)),
         attempts: attempts.map((a) => ({ ...a })),
         players: table.length,
         // Номера других игроков в Telegram наружу не выходят
@@ -205,10 +211,11 @@ export const createContest = (db: DatabaseSync) => {
       // Ответ мог не дойти до игрока. Повтор тех же настроек попытку не тратит
       const { temperature, seconds, tons, micron } = settings;
       if (attempts.some((a) => a.temperature === temperature && a.seconds === seconds && a.tons === tons && a.micron === micron)) return true;
-      if (attempts.length >= ATTEMPTS) return false;
+      const spent = attempts.length + getSpent(week, playerId, nowMs);
+      if (spent >= ATTEMPTS) return false;
       addWeek.run(week, randomBytes(24).toString('hex'));
       const { quality, tip } = judge(settings, getSpot(String(getWeek.get(week)!.secret), playerId, describeWeek(week).kind));
-      addAttempt.run(week, playerId, attempts.length + 1, temperature, seconds, tons, micron, quality, tip);
+      addAttempt.run(week, playerId, spent + 1, temperature, seconds, tons, micron, quality, tip);
       return true;
     },
 

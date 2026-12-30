@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHelps } from './helps.ts';
+import { createTraces } from './traces.ts';
 
 /** Новому игроку, который пришёл по приглашению */
 const WELCOME_COINS = 100;
@@ -38,7 +39,7 @@ const toNumber = (value: unknown): number => {
   return Number.isSafeInteger(number) && number > 0 ? number : 0;
 };
 
-export const createFriends = (db: DatabaseSync) => {
+export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS players (
       player_id INTEGER PRIMARY KEY,
@@ -134,7 +135,8 @@ export const createFriends = (db: DatabaseSync) => {
       const inviterId = Number(inviter.player_id);
       if (inviterId === playerId) return { status: 'self' };
       const name = String(inviter.name);
-      const isNew = !isKnown.get({ id: playerId });
+      // Кто недавно удалил свои данные, тот не новичок
+      const isNew = !isKnown.get({ id: playerId }) && !traces.get(playerId);
       if (findPair.get({ a: inviterId, b: playerId })) return { status: 'already', name, isNew };
       for (const id of [inviterId, playerId]) {
         if (Number(countFriends.get({ id })!.n) >= MAX_FRIENDS) return { status: 'full' };

@@ -1,7 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { createTraces } from './traces.ts';
 
 /** Удаляет всё, что сервер знает об игроке. Вызывается после создания остальных таблиц */
-export const createPlayerRemoval = (db: DatabaseSync) => {
+export const createPlayerRemoval = (db: DatabaseSync, traces = createTraces(db)) => {
+  const lastWeek = db.prepare('SELECT week, max(number) AS n FROM contest_attempts WHERE player_id = ? GROUP BY week ORDER BY week DESC LIMIT 1');
+  const lastSpin = db.prepare('SELECT max(day) AS day FROM wheel WHERE player_id = ?');
   const statements = [
     'DELETE FROM saves WHERE player_id = ?',
     'DELETE FROM fairness WHERE player_id = ?',
@@ -23,6 +26,8 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
     'DELETE FROM journal WHERE player_id = ?',
     'DELETE FROM storage WHERE owner_id = ?',
     'DELETE FROM deliveries WHERE player_id = ?',
+    // Код снова свободен: иначе один игрок потратил бы его за всех, удаляя данные раз за разом
+    'UPDATE codes SET used = max(0, used - 1) WHERE id IN (SELECT code_id FROM code_uses WHERE player_id = ?)',
     'DELETE FROM code_uses WHERE player_id = ?',
     'DELETE FROM friendships WHERE ? IN (inviter_id, friend_id)',
     // Вторая сторона получит свои монеты за помощь, но уже без ссылки на игрока
@@ -38,6 +43,9 @@ export const createPlayerRemoval = (db: DatabaseSync) => {
   return (playerId: number) => {
     db.exec('BEGIN');
     try {
+      const contest = lastWeek.get(playerId);
+      const spin = lastSpin.get(playerId)!;
+      traces.leave(playerId, { week: contest ? Number(contest.week) : null, attempts: Number(contest?.n ?? 0), wheelDay: spin.day === null ? null : Number(spin.day) });
       for (const statement of statements) statement.run(playerId);
       db.exec('COMMIT');
     } catch (error) {

@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { createTraces } from './traces.ts';
 import { inTransaction } from './database.ts';
 import { getLevel } from './fairness.ts';
 import { GOODS } from './goods.ts';
@@ -114,7 +115,7 @@ export type WheelResult = 'ok' | 'closed' | 'wait' | 'choose' | 'bad_request';
  * Колесо удачи: одно вращение в день. Что выпало, решает сервер и сразу записывает в журнал,
  * поэтому повтор запроса, старая копия сада и перевод часов второго приза не дают
  */
-export const createWheel = (db: DatabaseSync, journal: Journal, rarity: Rarity, random: (max: number) => number = randomInt) => {
+export const createWheel = (db: DatabaseSync, journal: Journal, rarity: Rarity, random: (max: number) => number = randomInt, traces = createTraces(db)) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS wheel (
       player_id INTEGER NOT NULL,
@@ -134,6 +135,8 @@ export const createWheel = (db: DatabaseSync, journal: Journal, rarity: Rarity, 
     const row = selectLast.get(playerId);
     return row ? { day: Number(row.day), sector: String(row.sector), prize: JSON.parse(String(row.prize)) as Prize } : null;
   };
+  /** День последнего вращения, даже если потом игрок удалил свои данные */
+  const getLastDay = (playerId: number, last: ReturnType<typeof getLast>, nowMs: number) => Math.max(last?.day ?? 0, traces.get(playerId, nowMs)?.wheelDay ?? 0);
   const isWaiting = (last: ReturnType<typeof getLast>) => last?.sector === 'main' && !last.prize.chosen;
   const getMisses = (playerId: number) => Number(countSince.get(playerId)!.n);
   const levelOf = ({ data }: Spinner) => (data ? getLevel(data.game.version, data.game.state.profile.experience) : 1);
@@ -162,12 +165,13 @@ export const createWheel = (db: DatabaseSync, journal: Journal, rarity: Rarity, 
     describe(spinner: Spinner, nowMs = Date.now()) {
       const today = dayOf(nowMs);
       const last = getLast(spinner.id);
+      const lastDay = getLastDay(spinner.id, last, nowMs);
       const scale = getScale(levelOf(spinner));
       return {
         isOpen: !isClosed(spinner),
-        canSpin: !isClosed(spinner) && !isWaiting(last) && (last === null || last.day < today),
+        canSpin: !isClosed(spinner) && !isWaiting(last) && lastDay < today,
         /** Когда можно будет крутить снова */
-        nextAt: (Math.max(today, last?.day ?? 0) + 1) * DAY_MS - OFFSET_MS,
+        nextAt: (Math.max(today, lastDay) + 1) * DAY_MS - OFFSET_MS,
         misses: getMisses(spinner.id),
         guarantee: GUARANTEE,
         sectors: SECTORS.map(({ id, chance, reward }) => ({ id, chance, ...('coins' in reward ? { coins: Math.round(reward.coins * scale) } : reward) })),
@@ -180,7 +184,7 @@ export const createWheel = (db: DatabaseSync, journal: Journal, rarity: Rarity, 
       const today = dayOf(nowMs);
       const last = getLast(spinner.id);
       if (isWaiting(last)) return 'choose';
-      if (last && last.day >= today) return 'wait';
+      if (getLastDay(spinner.id, last, nowMs) >= today) return 'wait';
       const sector = rollSector(getMisses(spinner.id));
       const prize = makePrize(spinner, sector.reward);
       const reason = `wheel:${today}` as const;

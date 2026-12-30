@@ -58,7 +58,9 @@ export const createStats = (db: DatabaseSync) => {
     INSERT OR IGNORE INTO visits
       SELECT player_id, date(saved_at / 1000, 'unixepoch'), date(saved_at / 1000, 'unixepoch'),
         coalesce(CAST(json_extract(data, '$.game.state.profile.totalHarvests') AS INTEGER), 0)
-      FROM saves;
+      FROM saves
+      -- Одна испорченная запись не должна мешать запуску сервера
+      WHERE json_valid(data);
   `);
   // У баз, созданных раньше, колонок с монетами ещё нет
   if (!db.prepare("SELECT 1 FROM pragma_table_info('daily_stats') WHERE name = 'earned'").get()) {

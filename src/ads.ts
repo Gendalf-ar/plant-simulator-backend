@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 const MAX_ADS = 50;
+/** Частота показа больше не бывает */
+const MAX_COUNTED = 20;
 const MAX_IMAGE_BYTES = 300 * 1024;
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -153,6 +155,8 @@ export const createAds = (db: DatabaseSync) => {
     INSERT INTO ad_stats SELECT id, :day, :shows, :clicks FROM ads WHERE id = :id AND active = 1
     ON CONFLICT DO UPDATE SET shows = shows + :shows, clicks = clicks + :clicks
   `);
+  /** Сколько раз сегодня посчитан каждый игрок. Хранится только в памяти: кто видел рекламу, сервер не записывает */
+  let counted = { day: '', times: new Map<string, number>() };
   const getSchedule = db.prepare('SELECT pause_minutes AS pauseMinutes, daily_limit AS dailyLimit FROM ad_schedule');
   const setSchedule = db.prepare('INSERT OR REPLACE INTO ad_schedule VALUES (1, :pauseMinutes, :dailyLimit)');
 
@@ -195,7 +199,14 @@ export const createAds = (db: DatabaseSync) => {
       return row ? { type: String(row.image_type), data: Buffer.from(row.image as Uint8Array) } : null;
     },
 
-    count(id: number, event: 'show' | 'click', nowMs = Date.now()) {
+    /** Больше, чем игрок может увидеть за день, не считаем: иначе показы и нажатия легко накрутить */
+    count(id: number, event: 'show' | 'click', playerId: number, nowMs = Date.now()) {
+      const day = dayOf(nowMs);
+      if (counted.day !== day) counted = { day, times: new Map() };
+      const key = `${playerId}:${id}:${event}`;
+      const times = (counted.times.get(key) ?? 0) + 1;
+      if (times > MAX_COUNTED) return;
+      counted.times.set(key, times);
       addStat.run({ id, day: dayOf(nowMs), shows: Number(event === 'show'), clicks: Number(event === 'click') });
     },
   };
