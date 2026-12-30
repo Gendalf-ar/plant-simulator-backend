@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHelps } from './helps.ts';
+import { createTips } from './tips.ts';
 import { createTraces } from './traces.ts';
 
 /** Новому игроку, который пришёл по приглашению */
@@ -19,6 +20,8 @@ export interface Friend {
   level: number | null;
   harvests: number;
   plants: number;
+  /** Скольким растениям плохо */
+  sick: number;
   /** Когда сад друга можно полить снова. null – уже можно */
   nextHelpAt: number | null;
 }
@@ -84,7 +87,8 @@ export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
     SELECT f.id, p.name, p.player_id, s.player_id IS NOT NULL AS plays,
       json_extract(s.data, '$.game.state.profile.level') AS level,
       json_extract(s.data, '$.game.state.profile.totalHarvests') AS harvests,
-      json_array_length(s.data, '$.plants.state.plants') AS plants
+      json_array_length(s.data, '$.plants.state.plants') AS plants,
+      (SELECT count(*) FROM json_each(s.data, '$.plants.state.plants') WHERE json_array_length(value, '$.troubles') > 0) AS sick
     FROM friendships f
     JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
     LEFT JOIN real_saves s ON s.player_id = p.player_id
@@ -99,6 +103,7 @@ export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
   );
 
   const helps = createHelps(db);
+  const tips = createTips(db);
   const friendOf = db.prepare(`
     SELECT iif(f.inviter_id = :id, f.friend_id, f.inviter_id) AS player_id, p.name FROM friendships f
     JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
@@ -113,6 +118,7 @@ export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
   return {
     remember,
     helps,
+    tips,
 
     /** Имя игрока для отчётов владельца */
     getName: (playerId: number): string => String(nameOf.get(playerId)?.name ?? 'Игрок'),
@@ -173,6 +179,7 @@ export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
         level: row.plays ? Math.max(1, toNumber(row.level)) : null,
         harvests: toNumber(row.harvests),
         plants: toNumber(row.plants),
+        sick: toNumber(row.sick),
         nextHelpAt: helps.getNextAt(playerId, Number(row.player_id)),
       })),
 

@@ -34,6 +34,7 @@ export const createPlayerRemoval = (db: DatabaseSync, traces = createTraces(db))
     'UPDATE helps SET host_id = -id WHERE host_id = ?',
     'UPDATE helps SET guest_id = -id WHERE guest_id = ?',
     'DELETE FROM helps WHERE guest_id < 0 AND host_id < 0 AND ? > 0',
+    'DELETE FROM tips WHERE ? IN (guest_id, host_id)',
     'DELETE FROM gifts WHERE player_id = ?',
     // Подарок пригласившему остаётся, но без ссылки на игрока. Иначе его можно было бы получать снова и снова
     'UPDATE gifts SET friend_id = -id WHERE friend_id = ?',

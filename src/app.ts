@@ -9,7 +9,7 @@ import type { DevMode } from './devMode.ts';
 import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
-import { describeGarden } from './helps.ts';
+import { describeGarden, findPlant } from './helps.ts';
 import { getApplied } from './journal.ts';
 import type { Journal } from './journal.ts';
 import type { Market, Trader } from './market.ts';
@@ -194,6 +194,8 @@ export const createApp = ({
       gifts: friends.listGifts(playerId),
       helps: friends.helps.list(playerId),
       helpsLeft: friends.helps.getLeft(playerId),
+      tips: friends.tips.list(playerId),
+      tipsLeft: friends.tips.getLeft(playerId),
     };
   };
 
@@ -209,16 +211,24 @@ export const createApp = ({
     sendJson(res, 200, describeFriends(playerId));
   };
 
-  /** Сад друга: посмотреть и полить. Доступен только друзьям */
-  const handleVisit = (req: IncomingMessage, res: ServerResponse, friendshipId: number, action: string) => {
+  /** Сад друга: посмотреть, полить и подсказать, что с растением. Доступен только друзьям */
+  const handleVisit = async (req: IncomingMessage, res: ServerResponse, friendshipId: number, action: string) => {
     const { playerId } = authorize(req);
-    if (req.method !== (action === 'help' ? 'PUT' : 'GET')) throw new HttpError(405, 'method_not_allowed');
+    if (req.method !== (action === 'garden' ? 'GET' : 'PUT')) throw new HttpError(405, 'method_not_allowed');
     const friend = friends.getFriend(playerId, friendshipId);
     const save = friend && saves.get(friend.playerId);
     if (!save) throw new HttpError(404, 'not_found');
     if (action === 'garden') {
       const { level } = save.data.game.state.profile;
-      sendJson(res, 200, { name: friend.name, level, ...describeGarden(save, friends.helps.isWatered(friend.playerId, save.savedAt)) });
+      const tips = friends.tips.list(friend.playerId);
+      const getAdvised = (plantId: unknown) => friends.tips.getAdvised(tips, plantId);
+      sendJson(res, 200, { name: friend.name, level, ...describeGarden(save, friends.helps.isWatered(friend.playerId, save.savedAt), getAdvised) });
+      return;
+    }
+    if (action === 'tip') {
+      const body = await readJson(req);
+      const result = friends.tips.send(playerId, friend.playerId, findPlant(save, body?.plant), body?.trouble);
+      sendJson(res, 200, { result, ...describeFriends(playerId) });
       return;
     }
     // Награды считаем по обычным садам, даже если кто-то сейчас в пробном
@@ -487,7 +497,7 @@ export const createApp = ({
       if (adPath[3] && !adPath[1]) return handleAdImage(req, res, id!);
       if (!adPath[3]) return adPath[1] ? handleAdmin(req, res, id ?? null) : handleAds(req, res, id);
     }
-    const visitPath = /^\/api\/friends\/(\d{1,15})\/(garden|help)$/.exec(pathname);
+    const visitPath = /^\/api\/friends\/(\d{1,15})\/(garden|help|tip)$/.exec(pathname);
     if (visitPath) return handleVisit(req, res, Number(visitPath[1]), visitPath[2]);
     const friendsPath = /^\/api\/friends(?:\/(\d{1,15}))?$/.exec(pathname);
     if (friendsPath) return handleFriends(req, res, friendsPath[1] ? Number(friendsPath[1]) : undefined);

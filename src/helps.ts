@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Save } from './saves.ts';
+import { TROUBLES } from './tips.ts';
 
 const HOUR_MS = 3600 * 1000;
 /** Одного друга можно поливать раз в день. Чуть меньше суток, чтобы время полива не сползало */
@@ -43,19 +44,37 @@ const toPercent = (value: unknown): number => (typeof value === 'number' && valu
 const pickIds = (source: Data, keys: string[]) =>
   Object.fromEntries(keys.flatMap((key) => (toId(source[key]) ? [[key, toId(source[key])]] : [])));
 
+/** Растения, которые можно показать другу. Порядок такой же, как на показе: по нему друг и называет растение */
+const pickPlants = ({ data }: Pick<Save, 'data'>): Data[] =>
+  (data.plants.state.plants as unknown[]).map(toObject).filter((p) =>
+    toId(p.strainId) && VARIETIES.includes(String(p.variety)) && PLANT_STAGES.includes(String(p.stage)));
+
+/** Что беспокоит растение. Старые версии игры этого не присылали, тогда видны только болезни */
+const getTroubles = ({ troubles, diseases }: Data): string[] => {
+  const known = Array.isArray(troubles) ? troubles : diseases;
+  return TROUBLES.filter((t) => Array.isArray(known) && known.includes(t));
+};
+
+/** Растение, на которое смотрит друг. undefined, если его уже нет */
+export const findPlant = (save: Pick<Save, 'data'>, index: unknown): { plantId: string; troubles: string[] } | undefined => {
+  const plant = Number.isSafeInteger(index) ? pickPlants(save)[index as number] : undefined;
+  const plantId = toId(plant?.plantId);
+  return plant && plantId ? { plantId, troubles: getTroubles(plant) } : undefined;
+};
+
 /**
  * Сад для показа другу. Сохранение писал телефон хозяина, поэтому берём только нужное и проверяем каждое поле:
  * монеты, вещи и остальной прогресс друг не увидит
  */
-export const describeGarden = ({ data }: Pick<Save, 'data'>, isWatered: boolean) => {
+export const describeGarden = (save: Pick<Save, 'data'>, isWatered: boolean, getAdvised: (plantId: unknown) => string[] = () => []) => {
+  const { data } = save;
   const game = toObject(data.game.state);
   const ownNames = new Map(
     (Array.isArray(game.ownStrains) ? game.ownStrains : []).map(toObject).map((s) => [s.id, String(s.name ?? '').slice(0, MAX_NAME)])
   );
-  const plants = (data.plants.state.plants as unknown[]).map(toObject).flatMap((p) => {
-    const strainId = toId(p.strainId);
-    if (!strainId || !VARIETIES.includes(String(p.variety)) || !PLANT_STAGES.includes(String(p.stage))) return [];
-    return [{
+  const plants = pickPlants(save).map((p) => {
+    const strainId = toId(p.strainId)!;
+    return {
       strainId,
       ownName: ownNames.get(strainId) || null,
       variety: p.variety,
@@ -64,8 +83,11 @@ export const describeGarden = ({ data }: Pick<Save, 'data'>, isWatered: boolean)
       health: toPercent(p.health),
       waterLevel: isWatered ? 100 : toPercent(p.waterLevel),
       diseases: DISEASES.filter((d) => Array.isArray(p.diseases) && p.diseases.includes(d)),
+      // Политому растению о засухе уже не скажешь
+      troubles: getTroubles(p).filter((t) => !isWatered || t !== 'dry'),
+      advised: getAdvised(p.plantId),
       ...pickIds(p, ['potId', 'substrateId']),
-    }];
+    };
   });
   return {
     plants,
