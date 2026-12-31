@@ -26,6 +26,8 @@ interface Dna {
   habit?: string[];
   resin?: number[];
   form?: string[];
+  scent?: string[];
+  note?: string[];
 }
 
 /** Больше карточек в банке семян не помещается, как в игре */
@@ -49,7 +51,9 @@ const isDna = (category: unknown, dna: unknown): dna is Dna => {
   return Object.entries(pool.genes).every(([key, allowed]) => isPairOf(genes[key], allowed))
     && Array.isArray(base) && base.length === 2 && base.every((b) => pool.base.some(([growth, level]) => b?.growth === growth && b?.level === level))
     && isPairOf(dna.auto, pool.auto)
-    && (['habit', 'resin', 'form'] as const).every((key) => (pool[key].length > 0 ? isPairOf(dna[key], pool[key]) : dna[key] === undefined));
+    && (['habit', 'resin', 'form'] as const).every((key) => (pool[key].length > 0 ? isPairOf(dna[key], pool[key]) : dna[key] === undefined))
+    // У сортов, выведенных до появления запахов, их может не быть
+    && (['scent', 'note'] as const).every((key) => dna[key] === undefined || isPairOf(dna[key], pool[key]));
 };
 
 const express = (pair: (number | string)[]): number => {
@@ -124,13 +128,13 @@ export const checkStrain = (card: unknown, nowMs = Date.now()): SoldStrain | Str
   if (back === null) return 'bad_strain';
   const { name, motherName, fatherName } = card;
   if (!isNiceName(name) || !isNiceName(motherName) || !isNiceName(fatherName)) return 'bad_name';
-  const { genes, base, auto, habit, resin, form } = dna;
+  const { genes, base, auto, habit, resin, form, scent, note } = dna;
   return {
     id, name, category,
     dna: {
       genes: Object.fromEntries(Object.keys(SEED_POOLS[category].genes).map((key) => [key, genes[key]])),
       base: base.map(({ growth, level }) => ({ growth, level })), auto,
-      ...(habit && { habit }), ...(resin && { resin }), ...(form && { form }),
+      ...(habit && { habit }), ...(resin && { resin }), ...(form && { form }), ...(scent && note && { scent, note }),
     },
     ideal, motherId, fatherId, motherName, fatherName,
     generation: { kind: String(generation.kind), n: n as number }, family,

@@ -7,6 +7,9 @@ export interface SeedPool {
   auto: boolean[];
   habit: string[];
   resin: number[];
+  /** Главный запах и нотка */
+  scent: string[];
+  note: string[];
   form: string[];
   /** Условия: от и до */
   ideal: Record<string, number[]>;
@@ -20,6 +23,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: [],
     ideal: {"tempMin":[20,20],"tempMax":[28,28],"humidityMin":[50,50],"humidityMax":[70,70],"co2Min":[400,400],"co2Max":[1000,1000],"npk.n":[3,3],"npk.p":[1,1],"npk.k":[2,2],"photoperiodVeg":[16,16],"photoperiodFlower":[16,16],"lightPreference.veg":[0.8,0.8],"lightPreference.flower":[0.8,0.8]},
   },
@@ -30,6 +35,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["ball","barrel","cluster","column","leaf","pads","star","tufts"],
     ideal: {"tempMin":[20,25],"tempMax":[28,35],"humidityMin":[10,40],"humidityMax":[30,60],"co2Min":[300,300],"co2Max":[800,800],"npk.n":[1,1],"npk.p":[2,2],"npk.k":[1,1],"photoperiodVeg":[14,14],"photoperiodFlower":[10,10],"lightPreference.veg":[0.6,0.9],"lightPreference.flower":[0.7,1]},
   },
@@ -40,6 +47,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["gherkin","lemon","long"],
     ideal: {"tempMin":[20,22],"tempMax":[26,28],"humidityMin":[60,80],"humidityMax":[80,95],"co2Min":[400,400],"co2Max":[1000,1200],"npk.n":[2,3],"npk.p":[1,1],"npk.k":[3,4],"photoperiodVeg":[16,16],"photoperiodFlower":[12,12],"lightPreference.veg":[0.8,0.8],"lightPreference.flower":[0.8,0.9]},
   },
@@ -50,6 +59,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: [],
     ideal: {"tempMin":[15,15],"tempMax":[25,25],"humidityMin":[55,55],"humidityMax":[75,75],"co2Min":[400,400],"co2Max":[1000,1000],"npk.n":[3,3],"npk.p":[1,1],"npk.k":[2,2],"photoperiodVeg":[16,16],"photoperiodFlower":[16,16],"lightPreference.veg":[0.6,0.6],"lightPreference.flower":[0.7,0.7]},
   },
@@ -60,6 +71,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["bell","chili","cone","habanero"],
     ideal: {"tempMin":[20,22],"tempMax":[28,30],"humidityMin":[50,60],"humidityMax":[70,80],"co2Min":[400,400],"co2Max":[1100,1200],"npk.n":[2,2],"npk.p":[1,1],"npk.k":[2,3],"photoperiodVeg":[16,16],"photoperiodFlower":[12,12],"lightPreference.veg":[0.7,0.8],"lightPreference.flower":[0.9,0.9]},
   },
@@ -70,6 +83,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["heart","wild"],
     ideal: {"tempMin":[16,18],"tempMax":[24,24],"humidityMin":[50,50],"humidityMax":[70,70],"co2Min":[400,400],"co2Max":[1000,1000],"npk.n":[2,2],"npk.p":[1,1],"npk.k":[3,3],"photoperiodVeg":[16,16],"photoperiodFlower":[16,16],"lightPreference.veg":[0.8,0.8],"lightPreference.flower":[0.9,0.9]},
   },
@@ -80,6 +95,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["disc","teddy"],
     ideal: {"tempMin":[20,20],"tempMax":[28,28],"humidityMin":[40,40],"humidityMax":[65,65],"co2Min":[400,400],"co2Max":[1200,1200],"npk.n":[3,3],"npk.p":[1,1],"npk.k":[3,3],"photoperiodVeg":[16,16],"photoperiodFlower":[14,14],"lightPreference.veg":[1,1],"lightPreference.flower":[1,1]},
   },
@@ -90,6 +107,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [true],
     habit: [],
     resin: [],
+    scent: [],
+    note: [],
     form: ["beef","cherry","plum","round","striped"],
     ideal: {"tempMin":[20,22],"tempMax":[26,28],"humidityMin":[55,60],"humidityMax":[70,80],"co2Min":[400,400],"co2Max":[1100,1200],"npk.n":[2,3],"npk.p":[1,1],"npk.k":[3,4],"photoperiodVeg":[16,16],"photoperiodFlower":[12,12],"lightPreference.veg":[0.8,0.8],"lightPreference.flower":[0.9,0.9]},
   },
@@ -100,6 +119,8 @@ export const SEED_POOLS: Record<string, SeedPool> = {
     auto: [false,true],
     habit: ["hybrid","indica","sativa"],
     resin: [2,3,4,5],
+    scent: ["berry","citrus","earth","fruit","fuel","pine","spice","sweet"],
+    note: ["berry","citrus","earth","fruit","fuel","pine","spice","sweet"],
     form: [],
     ideal: {"tempMin":[22,22],"tempMax":[28,28],"humidityMin":[40,40],"humidityMax":[60,60],"co2Min":[400,400],"co2Max":[1500,1500],"npk.n":[3,3],"npk.p":[1,1],"npk.k":[2,2],"photoperiodVeg":[3,18],"photoperiodFlower":[1,12],"lightPreference.veg":[0.9,0.9],"lightPreference.flower":[1,1]},
   },

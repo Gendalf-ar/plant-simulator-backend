@@ -20,7 +20,7 @@ import { createSaves } from '../src/saves.ts';
 import type { SaveData } from '../src/saves.ts';
 import { SEED_POOLS } from '../src/seedPools.ts';
 import { createStats } from '../src/stats.ts';
-import { getSeedPrice } from '../src/strains.ts';
+import { checkStrain, getSeedPrice } from '../src/strains.ts';
 import { createInitData } from '../src/telegram.ts';
 
 const TOKEN = '1:test';
@@ -418,4 +418,14 @@ test('выигранное на колесе не выставить, купле
   // Одна своя и одна выигранная: продаётся только своя
   assert.equal(m.market.list(trader(5, garden(0, { [LAMP]: 1 })), LAMP, 80, 'nonce-0002'), 'ok');
   assert.equal(m.market.list(trader(5, garden(0, { [LAMP]: 1 })), LAMP, 80, 'nonce-0003'), 'won');
+});
+
+test('запах сорта: старые карточки годятся, выдуманный запах – нет', () => {
+  const now = Date.UTC(2026, 11, 31);
+  const smell = (dna: object) => checkStrain(card({}, dna), now);
+  assert.equal(typeof smell({}), 'object');
+  // У томатов запахов нет вовсе, поэтому любой – выдумка
+  assert.equal(smell({ scent: ['citrus', 'citrus'], note: ['pine', 'pine'] }), 'bad_strain');
+  assert.equal(SEED_POOLS.weed.scent.length, 8);
+  assert.equal(SEED_POOLS.tomato.scent.length, 0);
 });
