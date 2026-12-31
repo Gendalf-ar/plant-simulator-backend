@@ -87,8 +87,10 @@ export const createFriends = (db: DatabaseSync, traces = createTraces(db)) => {
     SELECT f.id, p.name, p.player_id, s.player_id IS NOT NULL AS plays,
       json_extract(s.data, '$.game.state.profile.level') AS level,
       json_extract(s.data, '$.game.state.profile.totalHarvests') AS harvests,
-      json_array_length(s.data, '$.plants.state.plants') AS plants,
-      (SELECT count(*) FROM json_each(s.data, '$.plants.state.plants') WHERE json_array_length(value, '$.troubles') > 0) AS sick
+      json_array_length(s.data, '$.plants.state.plants') + coalesce(json_array_length(s.data, '$.plants.state.parked'), 0) AS plants,
+      (SELECT count(*) FROM (
+        SELECT value FROM json_each(s.data, '$.plants.state.plants') UNION ALL SELECT value FROM json_each(s.data, '$.plants.state.parked')
+      ) WHERE json_array_length(value, '$.troubles') > 0) AS sick
     FROM friendships f
     JOIN players p ON p.player_id = iif(f.inviter_id = :id, f.friend_id, f.inviter_id)
     LEFT JOIN real_saves s ON s.player_id = p.player_id

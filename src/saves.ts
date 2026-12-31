@@ -38,7 +38,7 @@ const isShallow = (value: unknown, left = MAX_DEPTH): boolean =>
 
 /** Больше не бывает. Заодно числа остаются точными */
 const MAX_NUMBER = 1e12;
-/** Мест в самом большом боксе 16, запас – на будущее */
+/** Мест в самом большом боксе 20 и ещё 8 во втором саду, запас – на будущее */
 const MAX_PLANTS = 200;
 
 const isAmount = (value: unknown) => typeof value === 'number' && value >= 0 && value <= MAX_NUMBER;
@@ -59,7 +59,8 @@ export const isSaveData = (value: unknown): value is SaveData =>
   (value.game.state.inventory === undefined || isListOfObjects(value.game.state.inventory)) &&
   isStoredState(value.plants) &&
   isListOfObjects(value.plants.state.plants) &&
-  value.plants.state.plants.length <= MAX_PLANTS;
+  (value.plants.state.parked === undefined || isListOfObjects(value.plants.state.parked)) &&
+  value.plants.state.plants.length + (value.plants.state.parked?.length ?? 0) <= MAX_PLANTS;
 
 export const createSaves = (db: DatabaseSync) => {
   db.exec(`

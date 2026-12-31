@@ -91,7 +91,10 @@ export const createStats = (db: DatabaseSync) => {
   `);
   const strains = db.prepare(`
     SELECT CAST(json_extract(plant.value, '$.strainId') AS TEXT) AS strain, count(*) AS n
-    FROM real_saves AS saves, json_each(saves.data, '$.plants.state.plants') AS plant
+    FROM (
+      SELECT value FROM real_saves, json_each(data, '$.plants.state.plants')
+      UNION ALL SELECT value FROM real_saves, json_each(data, '$.plants.state.parked')
+    ) AS plant
     WHERE json_extract(plant.value, '$.strainId') IS NOT NULL
     GROUP BY strain ORDER BY n DESC, strain LIMIT 5
   `);

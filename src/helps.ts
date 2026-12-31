@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { listGardens } from './gardens.ts';
+import type { Garden } from './gardens.ts';
 import type { Save } from './saves.ts';
 import { TROUBLES } from './tips.ts';
 
@@ -44,9 +46,9 @@ const toPercent = (value: unknown): number => (typeof value === 'number' && valu
 const pickIds = (source: Data, keys: string[]) =>
   Object.fromEntries(keys.flatMap((key) => (toId(source[key]) ? [[key, toId(source[key])]] : [])));
 
-/** Растения, которые можно показать другу. Порядок такой же, как на показе: по нему друг и называет растение */
-const pickPlants = ({ data }: Pick<Save, 'data'>): Data[] =>
-  (data.plants.state.plants as unknown[]).map(toObject).filter((p) =>
+/** Растения, которые можно показать другу */
+const pickPlants = ({ plants }: Garden): Data[] =>
+  plants.filter((p) =>
     toId(p.strainId) && VARIETIES.includes(String(p.variety)) && PLANT_STAGES.includes(String(p.stage)));
 
 /** Что беспокоит растение. Старые версии игры этого не присылали, тогда видны только болезни */
@@ -55,9 +57,9 @@ const getTroubles = ({ troubles, diseases }: Data): string[] => {
   return TROUBLES.filter((t) => Array.isArray(known) && known.includes(t));
 };
 
-/** Растение, на которое смотрит друг. undefined, если его уже нет */
+/** Растение, на которое смотрит друг. Счёт общий: сначала первый сад, за ним второй. undefined, если растения уже нет */
 export const findPlant = (save: Pick<Save, 'data'>, index: unknown): { plantId: string; troubles: string[] } | undefined => {
-  const plant = Number.isSafeInteger(index) ? pickPlants(save)[index as number] : undefined;
+  const plant = Number.isSafeInteger(index) ? listGardens(save.data).flatMap(pickPlants)[index as number] : undefined;
   const plantId = toId(plant?.plantId);
   return plant && plantId ? { plantId, troubles: getTroubles(plant) } : undefined;
 };
@@ -72,7 +74,8 @@ export const describeGarden = (save: Pick<Save, 'data'>, isWatered: boolean, get
   const ownNames = new Map(
     (Array.isArray(game.ownStrains) ? game.ownStrains : []).map(toObject).map((s) => [s.id, String(s.name ?? '').slice(0, MAX_NAME)])
   );
-  const plants = pickPlants(save).map((p) => {
+  const [first, second] = listGardens(data);
+  const showPlants = (garden: Garden) => pickPlants(garden).map((p) => {
     const strainId = toId(p.strainId)!;
     return {
       strainId,
@@ -90,8 +93,9 @@ export const describeGarden = (save: Pick<Save, 'data'>, isWatered: boolean, get
     };
   });
   return {
-    plants,
-    equipment: pickIds(toObject(game.selectedEquipment), VISIBLE_EQUIPMENT),
+    plants: showPlants(first),
+    equipment: pickIds(first.equipment, VISIBLE_EQUIPMENT),
+    ...(second && { second: { plants: showPlants(second), equipment: pickIds(second.equipment, VISIBLE_EQUIPMENT) } }),
     decor: pickIds(toObject(game.decor), DECOR_PLACES),
     frame: toId(game.frame),
     season: SEASONS.includes(String(game.season)) ? game.season : 'spring',

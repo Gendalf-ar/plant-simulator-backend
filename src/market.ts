@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from './database.ts';
+import { getGardenPaid, getGardenShare, listAllPlants, listGardens } from './gardens.ts';
 import { getHourlyCoins, getLevel, MAX_SAVED_HOURS, SPARE_COINS } from './fairness.ts';
 import { GOODS } from './goods.ts';
 import { getApplied } from './journal.ts';
@@ -68,17 +69,20 @@ const getOwned = (data: SaveData): Map<string, number> => {
   return owned;
 };
 
-/** Сколько таких вещей стоит в саду */
+/** Горшок и земля в настройках сада – только выбор для следующей посадки, сами вещи заняты растениями */
+const SHARED_SLOTS = ['potId', 'substrateId'];
+
+/** Сколько таких вещей стоит в садах. Прибор работает только в одном саду, поэтому двум нужны два */
 const countInUse = (data: SaveData, itemId: string): number => {
-  const { selectedEquipment } = data.game.state as { selectedEquipment?: object };
-  const isEquipped = Object.entries(selectedEquipment ?? {}).some(([key, value]) => key.endsWith('Id') && value === itemId);
-  const plants = data.plants.state.plants as { potId?: unknown; substrateId?: unknown }[];
-  const seated = plants.some((p) => p?.substrateId === itemId);
-  return Math.max(isEquipped || seated ? 1 : 0, plants.filter((p) => p?.potId === itemId).length);
+  const slots = listGardens(data).flatMap(({ equipment }) => Object.entries(equipment).filter(([key, value]) => key.endsWith('Id') && value === itemId).map(([key]) => key));
+  const devices = slots.filter((key) => !SHARED_SLOTS.includes(key)).length;
+  const plants = listAllPlants(data);
+  const isChosen = slots.length > devices || plants.some((p) => p.substrateId === itemId);
+  return Math.max(isChosen ? 1 : 0, devices, plants.filter((p) => p.potId === itemId).length);
 };
 
 const getWorth = (data: SaveData): number => {
-  const gear = [...getOwned(data)].reduce((sum, [id, count]) => sum + GOODS[id].price * count, data.game.state.profile.coins);
+  const gear = [...getOwned(data)].reduce((sum, [id, count]) => sum + GOODS[id].price * count, data.game.state.profile.coins + getGardenPaid(data));
   const prices = getOwnPrices(data);
   const { inventory } = data.game.state as { inventory?: unknown };
   return (Array.isArray(inventory) ? inventory : []).reduce((sum, item) =>
@@ -250,7 +254,7 @@ export const createMarket = (db: DatabaseSync, journal: Journal) => {
         entry.kind === 'deal' ? entry.items.reduce((s, item) => s + (item.strain ? getSeedPrice(item.strain.dna) : GOODS[item.id]?.price ?? 0) * item.count, sum + entry.coins) : sum, 0);
       const gained = getWorth(data) - (previous ? getWorth(previous) : 0) - traded;
       const level = getLevel(data.game.version, previous?.game.state.profile.experience ?? 0) + 1;
-      const hourly = getHourlyCoins(level);
+      const hourly = getHourlyCoins(level, getGardenShare(data, level));
       const hours = row ? Math.max(0, nowMs - Number(row.checked_at)) / HOUR_MS : 0;
       const top = SPARE_COINS + hourly * MAX_SAVED_HOURS;
       // Кто играл до барахолки, начинает с полным запасом: урожай за отлучку ещё впереди

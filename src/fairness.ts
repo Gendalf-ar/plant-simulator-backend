@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { getGardenPaid, getGardenShare } from './gardens.ts';
 import type { Profile, SaveData } from './saves.ts';
 
 const HOUR_MS = 3600 * 1000;
@@ -35,16 +36,17 @@ const TOP_LEVEL = 22;
  * Больше за час не получить, даже если играть без перерыва с лучшим оборудованием уровня.
  * При изменении наград и скорости роста в игре проверьте и эти пределы
  */
-const getHourly = (level: number) => {
+const getHourly = (level: number, share = 1) => {
   const square = Math.min(level, TOP_LEVEL) ** 2;
-  return { harvests: 40 + 1.5 * square, coins: 2000 + 1300 * square, exp: 500 + 38 * square };
+  return { harvests: (40 + 1.5 * square) * share, coins: (2000 + 1300 * square) * share, exp: (500 + 38 * square) * share };
 };
 /** Запас на подарки, достижения и первые минуты игры */
 const SPARE = { harvests: 60, coins: 60_000, exp: 8000 };
 /** За сколько часов копится запас, если не играть. Нужен для урожая, который долго лежал в мастерской */
 export const MAX_SAVED_HOURS = 72;
 export const SPARE_COINS = SPARE.coins;
-export const getHourlyCoins = (level: number): number => getHourly(level).coins;
+/** share – во сколько раз больше приносят два сада */
+export const getHourlyCoins = (level: number, share = 1): number => getHourly(level, share).coins;
 /** После стольких отказов игрок считается нарушителем */
 const MAX_REFUSALS = 3;
 
@@ -104,8 +106,8 @@ export const createFairness = (db: DatabaseSync) => {
       const oldExperience = oldVersion <= EVEN_EXP_VERSION && version > EVEN_EXP_VERSION ? convertExperience(oldVersion, before.experience) : before.experience;
       const gained = {
         harvests: Math.max(0, profile.totalHarvests - before.totalHarvests),
-        // Монеты по сделкам считает журнал, здесь только заработок
-        coins: profile.coins - before.coins - dealCoins,
+        // Монеты по сделкам считает журнал, здесь только заработок. Второй сад купить можно, а получить даром нельзя
+        coins: profile.coins - before.coins - dealCoins + Math.max(0, getGardenPaid(data) - getGardenPaid(previous)),
         exp: Math.max(0, profile.experience - oldExperience),
       };
 
@@ -115,7 +117,8 @@ export const createFairness = (db: DatabaseSync) => {
       const checkedAt = Number(row?.checked_at ?? select.get(playerId)!.since);
       const hours = Math.max(0, nowMs - checkedAt) / HOUR_MS;
       // Уровень берём прошлый: иначе накрученный опыт сам поднял бы себе предел
-      const hourly = getHourly(getLevel(version, oldExperience) + 1);
+      const level = getLevel(version, oldExperience) + 1;
+      const hourly = getHourly(level, getGardenShare(data, level));
       const left = (key: 'harvests' | 'coins' | 'exp') =>
         Math.min(Math.max(Number(row?.[key] ?? 0), SPARE[key] + hourly[key] * MAX_SAVED_HOURS), Number(row?.[key] ?? SPARE[key]) + hourly[key] * hours)
         // Половину потраченного можно вернуть, если продать покупки

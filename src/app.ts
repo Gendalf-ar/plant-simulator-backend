@@ -9,6 +9,7 @@ import type { DevMode } from './devMode.ts';
 import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
+import { listAllPlants } from './gardens.ts';
 import { describeGarden, findPlant } from './helps.ts';
 import { getApplied } from './journal.ts';
 import type { Journal } from './journal.ts';
@@ -236,7 +237,7 @@ export const createApp = ({
     const isRewarded = !!mine && fairness.isFair(playerId) && fairness.isFair(friend.playerId);
     const result = friends.helps.help(
       { id: playerId, level: mine?.game.state.profile.level ?? 1 },
-      { id: friend.playerId, level: devMode.getReal(friend.playerId)!.game.state.profile.level, plants: (save.data.plants.state.plants as unknown[]).length },
+      { id: friend.playerId, level: devMode.getReal(friend.playerId)!.game.state.profile.level, plants: listAllPlants(save.data).length },
       isRewarded,
     );
     if (result === 'helped' && isRewarded) rarity.awardHelp(playerId);
