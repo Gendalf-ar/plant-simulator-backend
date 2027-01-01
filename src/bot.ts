@@ -1,8 +1,15 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Channel } from './channels.ts';
 import type { Friends } from './friends.ts';
-import type { Reminders } from './reminders.ts';
+import type { Reminders, StormKind } from './reminders.ts';
 import { cleanName } from './telegram.ts';
+
+const STORM_TEXT: Record<StormKind, string> = {
+  frost: '❄️ Через полчаса заморозок. Укройте растения, чтобы они не замёрзли.',
+  heat: '☀️ Через полчаса сильная жара. Полейте растения и натяните сетку.',
+  rain: '🌧 Через полчаса ливень. Поставьте навес и пока не поливайте.',
+  wind: '💨 Через полчаса сильный ветер. Подвяжите кусты.',
+};
 
 const POLL_SECONDS = 50;
 const REMIND_EVERY_MS = 20_000;
@@ -15,7 +22,7 @@ const PRIVACY_TEXT = `Что хранит игра:
 – номер и имя из Telegram, чтобы узнавать вас и показывать имя друзьям;
 – ваш сад: прогресс, растения, вещи и ответ, что вам есть 18 лет;
 – список друзей, подарки и кто кому полил сад. Друзья видят имя, уровень, число урожаев и сад друг друга;
-– время, когда созреет урожай, чтобы прислать напоминание;
+– время, когда созреет урожай или придёт непогода, чтобы прислать напоминание;
 – первый и последний день в игре, чтобы считать, сколько людей играет;
 – отметка о награде за подписку на канал. Подписку игра проверяет, только когда вы сами нажмёте «Проверить».
 
@@ -271,9 +278,22 @@ export const createBot = ({
     }
   };
 
+  /** Предупреждает о непогоде тех, кто попросил об этом в игре */
+  const warn = async () => {
+    for (const { playerId, kind } of reminders.takeStorms()) {
+      try {
+        await send(playerId, STORM_TEXT[kind]);
+      } catch (error) {
+        if (error instanceof TelegramError && (error.code === 403 || error.code === 400)) reminders.setEnabled(playerId, false);
+      }
+      if (!signal.aborted) await pause(SEND_PAUSE_MS);
+    }
+  };
+
   const remindLoop = async () => {
     while (!signal.aborted) {
       await remind();
+      await warn();
       await pause(REMIND_EVERY_MS);
     }
   };
@@ -295,6 +315,7 @@ export const createBot = ({
       await work;
     },
     remind,
+    warn,
     checkChannels,
     getChannels: () => channels,
     /** Спрашивает Telegram, подписан ли игрок. Если ответа нет, бросает ошибку */

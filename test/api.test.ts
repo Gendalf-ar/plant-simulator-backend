@@ -116,10 +116,21 @@ test('напоминания: план заменяется новой запи�
   assert.deepEqual(reminders.takeDue(1500), []);
   assert.deepEqual(reminders.takeDue(3000), [{ playerId: 8, count: 3 }]);
   assert.deepEqual(reminders.takeDue(3000), []);
+  const storm = { at: 5000, count: 1, storm: 'frost' };
+  assert.equal((await plan(2, [...Array(5).fill({ at: 99_000, count: 1 }), storm])).status, 200);
+  assert.deepEqual(reminders.takeStorms(4000), []);
+  assert.deepEqual(reminders.takeStorms(6000), [{ playerId: 8, kind: 'frost' }]);
+  assert.deepEqual(reminders.takeStorms(6000), []);
+  assert.equal((await plan(3, [storm])).status, 200);
+  assert.deepEqual(reminders.takeStorms(9_000_000), [], 'опоздавшее предупреждение не нужно');
+  assert.equal((await plan(4, [storm])).status, 200);
+  assert.equal((await plan(5, [])).status, 200);
+  assert.deepEqual(reminders.takeStorms(6000), [], 'новый план снимает старое предупреждение');
+  for (const bad of [[storm, storm], [{ ...storm, storm: 'hail' }]]) assert.equal((await plan(6, bad)).status, 400);
   reminders.setEnabled(8, false);
   assert.deepEqual(reminders.takeDue(9000), []);
   for (const bad of [{}, [{ at: 'x', count: 1 }], [{ at: 1, count: 0 }], [null], Array(6).fill({ at: 1, count: 1 })]) {
-    assert.equal((await plan(2, bad)).status, 400);
+    assert.equal((await plan(6, bad)).status, 400);
   }
 });
 

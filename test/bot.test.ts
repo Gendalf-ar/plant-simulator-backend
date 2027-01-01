@@ -152,6 +152,22 @@ test('напоминание приходит один раз, при сбое �
   assert.equal(reminders.takeDue(Date.now() + 61_000).length, 1);
 });
 
+test('о непогоде бот предупреждает один раз и только тех, у кого включены сообщения', async () => {
+  const bot = newBot();
+  reminders.setEnabled(1, true);
+  reminders.setEnabled(2, false);
+  const at = Date.now() - 1000;
+  reminders.plan(1, [{ at, count: 1, storm: 'rain' }]);
+  reminders.plan(2, [{ at, count: 1, storm: 'wind' }]);
+  calls = [];
+  answer = () => undefined;
+  await bot.remind();
+  await bot.warn();
+  await bot.warn();
+  assert.deepEqual(sent('sendMessage').map((m) => m.chat_id), [1]);
+  assert.match(sent('sendMessage')[0].text, /ливень/);
+});
+
 test('неверный токен останавливает бота, а не сервер', async () => {
   answer = () => ({ ok: false, error_code: 401, description: 'Unauthorized' });
   calls = [];

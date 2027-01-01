@@ -13,6 +13,7 @@ export const createPlayerRemoval = (db: DatabaseSync, traces = createTraces(db))
     'DELETE FROM allowance WHERE player_id = ?',
     'DELETE FROM visits WHERE player_id = ?',
     'DELETE FROM reminders WHERE player_id = ?',
+    'DELETE FROM storm_reminders WHERE player_id = ?',
     'DELETE FROM subscribers WHERE player_id = ?',
     'DELETE FROM contest_attempts WHERE player_id = ?',
     'DELETE FROM hidden_names WHERE player_id = ?',

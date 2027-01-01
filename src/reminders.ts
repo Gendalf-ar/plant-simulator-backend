@@ -4,14 +4,24 @@ export interface Reminder {
   at: number;
   /** Сколько растений созреет */
   count: number;
+  /** Вместо урожая – предупреждение о непогоде */
+  storm?: StormKind;
 }
 
+export const STORMS = ['frost', 'heat', 'rain', 'wind'] as const;
+export type StormKind = (typeof STORMS)[number];
+
+/** Пять сообщений об урожае и одно о непогоде */
 const MAX_REMINDERS = 5;
 
 export const isReminders = (value: unknown): value is Reminder[] =>
   Array.isArray(value) &&
-  value.length <= MAX_REMINDERS &&
-  value.every((r) => Number.isSafeInteger(r?.at) && r.at > 0 && Number.isSafeInteger(r.count) && r.count > 0 && r.count < 1000);
+  value.filter((r) => !r?.storm).length <= MAX_REMINDERS &&
+  value.filter((r) => r?.storm).length <= 1 &&
+  value.every((r) => Number.isSafeInteger(r?.at) && r.at > 0 && Number.isSafeInteger(r.count) && r.count > 0 && r.count < 1000 && (r.storm === undefined || STORMS.includes(r.storm)));
+
+/** Сервер мог стоять: позже этого предупреждать о непогоде поздно */
+const STORM_LATE_MS = 20 * 60_000;
 
 export const createReminders = (db: DatabaseSync) => {
   db.exec(`
@@ -25,11 +35,19 @@ export const createReminders = (db: DatabaseSync) => {
       at INTEGER NOT NULL,
       count INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS storm_reminders (
+      player_id INTEGER PRIMARY KEY,
+      at INTEGER NOT NULL,
+      kind TEXT NOT NULL
+    ) STRICT;
     CREATE INDEX IF NOT EXISTS reminders_by_time ON reminders (at);
     CREATE INDEX IF NOT EXISTS reminders_by_player ON reminders (player_id);
   `);
   const clear = db.prepare('DELETE FROM reminders WHERE player_id = ?');
   const add = db.prepare('INSERT INTO reminders VALUES (?, ?, ?)');
+  const clearStorm = db.prepare('DELETE FROM storm_reminders WHERE player_id = ?');
+  const addStorm = db.prepare('INSERT INTO storm_reminders VALUES (?, ?, ?)');
+  const takeStorms = db.prepare('DELETE FROM storm_reminders WHERE at <= ? RETURNING player_id, at, kind');
   const takeDue = db.prepare('DELETE FROM reminders WHERE at <= ? RETURNING player_id, count');
   const subscribe = db.prepare('INSERT INTO subscribers VALUES (?, ?) ON CONFLICT DO UPDATE SET enabled = excluded.enabled');
   const subscribeNew = db.prepare('INSERT INTO subscribers (player_id, enabled) VALUES (?, 1) ON CONFLICT DO NOTHING');
@@ -39,7 +57,18 @@ export const createReminders = (db: DatabaseSync) => {
     /** Заменяет план напоминаний: у новой записи прогресса он свой */
     plan(playerId: number, list: Reminder[]) {
       clear.run(playerId);
-      for (const { at, count } of list) add.run(playerId, at, count);
+      clearStorm.run(playerId);
+      for (const { at, count, storm } of list) {
+        if (storm) addStorm.run(playerId, at, storm);
+        else add.run(playerId, at, count);
+      }
+    },
+
+    /** Забирает предупреждения о непогоде. Опоздавшие не отправляем: непогода уже началась */
+    takeStorms(nowMs = Date.now()): { playerId: number; kind: StormKind }[] {
+      return takeStorms.all(nowMs)
+        .filter((row) => nowMs - Number(row.at) < STORM_LATE_MS && isEnabled.get(row.player_id))
+        .map((row) => ({ playerId: Number(row.player_id), kind: row.kind as StormKind }));
     },
 
     /** Забирает наступившие напоминания, по одному на игрока. Второй раз они уже не придут */
