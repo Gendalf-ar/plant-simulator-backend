@@ -16,12 +16,13 @@ const MAIN_PLACES = 16;
 export interface Garden {
   plants: Data[];
   equipment: Data;
+  climate: Data;
 }
 
 /** Сад, где игрок сейчас, лежит в сохранении на обычном месте, а второй – рядом */
 const getParts = (data: SaveData) => ({
-  active: { plants: toList(data.plants.state.plants), equipment: toObject((data.game.state as Data).selectedEquipment) },
-  parked: { plants: toList(data.plants.state.parked), equipment: toObject(toObject((data.game.state as Data).parkedGarden).selectedEquipment) },
+  active: { plants: toList(data.plants.state.plants), equipment: toObject((data.game.state as Data).selectedEquipment), climate: toObject((data.game.state as Data).climate) },
+  parked: { plants: toList(data.plants.state.parked), equipment: toObject(toObject((data.game.state as Data).parkedGarden).selectedEquipment), climate: toObject(toObject((data.game.state as Data).parkedGarden).climate) },
 });
 
 const findPlaces = (data: SaveData | null) => PLACES.find((p) => p.places === (data?.game.state as Data | undefined)?.gardenPlaces);

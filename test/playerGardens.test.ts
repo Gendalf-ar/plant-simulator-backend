@@ -59,7 +59,7 @@ const ADMIN = '/admin/gardens';
 
 test('владелец видит всех игроков и может открыть сад', async () => {
   for (const id of [8, 90000001]) friends.remember(id, `Игрок ${id % 100}`);
-  saves.put(8, 0, 'phone', save(3, [plant(['dry']), plant()]) as any, 1000);
+  saves.put(8, 0, 'phone', save(3, [plant(['dry']), plant()], { climate: { temperature: 24.34, humidity: 1e9, co2: '<b>' } }) as any, 1000);
   saves.put(90000001, 0, 'phone', save(12) as any, 2000);
   const { status, body } = await api(OWNER, 'GET', ADMIN);
   assert.equal(status, 200);
@@ -72,6 +72,7 @@ test('владелец видит всех игроков и может откр
   assert.equal(garden.status, 200);
   assert.equal(garden.body.plants.length, 2);
   assert.equal(garden.body.equipment.boxId, 'box-growbox-small');
+  assert.deepEqual(garden.body.climate, { temperature: 24.3, humidity: 100 });
   const sent = JSON.stringify([body, garden.body]);
   for (const secret of ['90000001', '123456', friends.getInviteCode(8)!, 'plantId']) assert.ok(!sent.includes(secret), secret);
 });

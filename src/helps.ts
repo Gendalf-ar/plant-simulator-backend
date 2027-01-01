@@ -36,7 +36,9 @@ const DISEASES = ['phytophthora', 'mildew', 'aphids', 'mites', 'whitefly'];
 const DECOR_PLACES = ['view', 'fence', 'path', 'wall', 'rug', 'garland', 'left', 'right'];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 /** Что из оборудования видно в саду */
-const VISIBLE_EQUIPMENT = ['boxId', 'potId', 'substrateId', 'lightId', 'exhaustId', 'variableExhaustId', 'filterId', 'fanId', 'humidifierId', 'coolerId', 'heaterId', 'co2GeneratorId', 'autoWaterId', 'autoFertilizerId'];
+const VISIBLE_EQUIPMENT = ['boxId', 'potId', 'substrateId', 'lightId', 'exhaustId', 'variableExhaustId', 'filterId', 'fanId', 'humidifierId', 'coolerId', 'heaterId', 'co2GeneratorId', 'autoWaterId', 'autoFertilizerId', 'timerId', 'sensorTempId', 'sensorHumidityId', 'sensorCo2Id'];
+/** Что показывают датчики в гостях. Числа пришли из чужого сохранения, поэтому держим их в пределах */
+const CLIMATE = { temperature: [-40, 60], humidity: [0, 100], co2: [0, 5000] } as const;
 const MAX_NAME = 40;
 
 type Data = Record<string, unknown>;
@@ -95,13 +97,20 @@ export const describeGarden = (save: Pick<Save, 'data'>, isWatered: boolean, get
   return {
     plants: showPlants(first),
     equipment: pickIds(first.equipment, VISIBLE_EQUIPMENT),
-    ...(second && { second: { plants: showPlants(second), equipment: pickIds(second.equipment, VISIBLE_EQUIPMENT) } }),
+    climate: pickClimate(first),
+    ...(second && { second: { plants: showPlants(second), equipment: pickIds(second.equipment, VISIBLE_EQUIPMENT), climate: pickClimate(second) } }),
     decor: pickIds(toObject(game.decor), DECOR_PLACES),
     frame: toId(game.frame),
     season: SEASONS.includes(String(game.season)) ? game.season : 'spring',
     day: Number.isSafeInteger(game.day) ? game.day : 1,
   };
 };
+
+const pickClimate = ({ climate }: Garden) =>
+  Object.fromEntries(Object.entries(CLIMATE).flatMap(([key, [min, max]]) => {
+    const value = climate[key];
+    return typeof value === 'number' && Number.isFinite(value) ? [[key, Math.round(Math.min(max, Math.max(min, value)) * 10) / 10]] : [];
+  }));
 
 /** Полив в гостях. Чужое сохранение сервер не меняет: игра хозяина сама поливает растения, когда узнаёт о помощи */
 export const createHelps = (db: DatabaseSync) => {
