@@ -45,13 +45,14 @@ const findItem = (id: unknown) => ALL_ITEMS.find((i) => i.id === id);
 /** Семена можно брать сколько угодно раз, остальное – один раз */
 const isOnce = (item: RarityItem) => item.kind !== 'seeds';
 
-export type TokenSource = 'event' | 'contest' | 'help' | 'orders';
+export type TokenSource = 'event' | 'contest' | 'help' | 'orders' | 'recognized';
 /** Сколько жетонов дают за раз и сколько раз в неделю */
 const SOURCES: Record<TokenSource, { amount: number; perWeek: number }> = {
   event: { amount: 4, perWeek: 1 },
   contest: { amount: 3, perWeek: 1 },
   help: { amount: 1, perWeek: 3 },
   orders: { amount: 1, perWeek: 3 },
+  recognized: { amount: 1, perWeek: 2 },
 };
 /** Жетон дают за каждые столько заказов */
 const ORDERS_PER_TOKEN = 3;
@@ -92,13 +93,15 @@ export type CodeResult = 'ok' | 'unknown' | 'used' | 'owned' | 'wait';
 
 /** Что игрок сделал в игре, по его сохранению. Телефону не верим, поэтому на каждую неделю есть предел */
 const readActivity = ({ game }: SaveData) => {
-  const { activity, event } = game.state as { activity?: { orders?: unknown; eventWeeks?: unknown }; event?: { week?: unknown; claimed?: unknown } };
+  const { activity, event } = game.state as { activity?: { orders?: unknown; eventWeeks?: unknown; recognized?: unknown }; event?: { week?: unknown; claimed?: unknown } };
+  const toCount = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
   const orders = Number(activity?.orders);
   // Приз текущей недели могли забрать ещё до появления жетонов
   const current = Array.isArray(event?.claimed) && event.claimed.includes('prize') ? [event.week] : [];
   const weeks = Array.isArray(activity?.eventWeeks) ? activity.eventWeeks.slice(-20) : [];
   return {
     orders: Number.isSafeInteger(orders) && orders > 0 ? orders : 0,
+    recognized: toCount(activity?.recognized),
     eventWeeks: [...weeks, ...current].filter(Number.isSafeInteger) as number[],
   };
 };
@@ -201,14 +204,17 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
     addPrize: (playerId: number, reason: string, amount: number, nowMs = Date.now()) =>
       void addTokens.run(playerId, reason, 'wheel', weekOf(nowMs), amount),
 
-    /** Призы событий и заказы из сохранения. Лишнее за неделю не пропадает, а ждёт следующей */
+    /** Призы событий, заказы и узнанные сорта из сохранения. Лишнее за неделю не пропадает, а ждёт следующей */
     awardSave(playerId: number, data: SaveData, nowMs = Date.now()) {
-      const { orders, eventWeeks } = readActivity(data);
+      const { orders, eventWeeks, recognized } = readActivity(data);
       const week = weekOf(nowMs);
       // Неделя у игрока меняется по его часам, поэтому допускаем и следующую
       for (const w of eventWeeks) if (w > week - EVENT_WEEKS && w <= week + 1) give(playerId, 'event', String(w), nowMs);
       for (let n = Number(countAll.get(playerId, 'orders')!.n) + 1; n * ORDERS_PER_TOKEN <= orders; n++) {
         if (!give(playerId, 'orders', String(n), nowMs)) break;
+      }
+      for (let n = Number(countAll.get(playerId, 'recognized')!.n) + 1; n <= recognized; n++) {
+        if (!give(playerId, 'recognized', String(n), nowMs)) break;
       }
     },
 
@@ -219,7 +225,8 @@ export const createRarity = (db: DatabaseSync, journal = createJournal(db)) => {
         tokens: getTokens(playerId),
         endsAt: Date.UTC(Math.floor(month / 12), (month % 12) + 1, 1),
         stock: getSet(nowMs).map((item) => ({ ...item, isOwned: isOwned(playerId, item) })),
-        week: (Object.keys(SOURCES) as TokenSource[]).map((source) => ({
+        // Открытая с прошлой версии игра нового источника не знает, поэтому без жетонов за него он не показывается
+        week: (Object.keys(SOURCES) as TokenSource[]).filter((source) => source !== 'recognized' || Number(countAll.get(playerId, source)!.n) > 0).map((source) => ({
           source,
           earned: getEarnedTimes(playerId, source, week) * SOURCES[source].amount,
           max: SOURCES[source].perWeek * SOURCES[source].amount,

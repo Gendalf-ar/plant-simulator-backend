@@ -57,6 +57,23 @@ const giveTokens = (id: number, tokens: number) => {
   assert.equal(rarity.useCode(id, rarity.listCodes().codes[0].code).result, 'ok');
 };
 
+test('жетоны за узнанные сорта: два в неделю, остальное ждёт', () => {
+  const now = Date.UTC(2027, 1, 3);
+  const award = (recognized: unknown, at = now) => {
+    rarity.awardSave(77, save({ orders: 0, eventWeeks: [], recognized }), at);
+    return rarity.describe(77, at).tokens;
+  };
+  const isShown = () => rarity.describe(77, now).week.some((w) => w.source === 'recognized');
+  for (const bad of ['5', -1, 1.5, NaN, null, undefined, Infinity]) assert.equal(award(bad), 0);
+  assert.equal(isShown(), false); // прошлая версия игры такого источника не знает
+  assert.equal(award(1), 1);
+  assert.equal(award(1), 1);
+  assert.equal(isShown(), true);
+  assert.equal(award(9), 2);
+  assert.equal(award(3, now + WEEK), 3);
+  assert.equal(award(1e9, now + 2 * WEEK), 5);
+});
+
 test('жетоны за заказы и события даются один раз и не больше недельного предела', () => {
   const now = Date.UTC(2027, 1, 3);
   const week = weekOf(now);
