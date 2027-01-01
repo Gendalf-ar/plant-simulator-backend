@@ -9,6 +9,7 @@ import { createFairness } from './fairness.ts';
 import { createFriends } from './friends.ts';
 import { createJournal } from './journal.ts';
 import { createMarket } from './market.ts';
+import { createPlayerGardens } from './playerGardens.ts';
 import { createPlayerRemoval } from './players.ts';
 import { createRarity } from './rarity.ts';
 import { createWheel } from './wheel.ts';
@@ -56,6 +57,7 @@ const server = createApp({
   channelRewards: createChannelRewards(db),
   ads: createAds(db),
   devMode: createDevMode(db, saves),
+  playerGardens: createPlayerGardens(db),
   contest: createContest(db, traces),
   rarity,
   wheel: createWheel(db, journal, rarity, undefined, traces),

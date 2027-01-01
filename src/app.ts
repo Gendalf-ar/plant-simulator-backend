@@ -9,6 +9,7 @@ import type { DevMode } from './devMode.ts';
 import { getLevel } from './fairness.ts';
 import type { Fairness } from './fairness.ts';
 import type { Friends } from './friends.ts';
+import type { PlayerGardens } from './playerGardens.ts';
 import { listAllPlants } from './gardens.ts';
 import { describeGarden, findPlant } from './helps.ts';
 import { getApplied } from './journal.ts';
@@ -68,6 +69,8 @@ export interface AppOptions {
   wheel: Wheel;
   /** Пробный сад: режим разработчика и бета-режим */
   devMode: DevMode;
+  /** Сады всех игроков. Их видит только владелец, без этой части страницы нет ни у кого */
+  playerGardens?: PlayerGardens;
   /** Номер владельца в Telegram: только он управляет рекламой и включает режим разработчика */
   ownerId?: number;
   /** Каналы, подписку на которые бот может проверить */
@@ -113,7 +116,7 @@ const readJson = async (req: IncomingMessage): Promise<any> => {
 };
 
 export const createApp = ({
-  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, market, wheel, ownerId, devMode, removePlayer, botToken, staticDir, allowedOrigins = [],
+  saves, reminders, friends, fairness, stats, channelRewards, ads, contest, rarity, journal, market, wheel, ownerId, devMode, playerGardens, removePlayer, botToken, staticDir, allowedOrigins = [],
   getInviteUrl = () => null, getChannels = () => [], isSubscribed = async () => false,
 }: AppOptions) => {
   const playerLimit = createLimit(RATE_LIMIT);
@@ -389,6 +392,19 @@ export const createApp = ({
     sendJson(res, 200, stats.report(Date.now(), fairness.countCheaters()));
   };
 
+  /** Сады игроков: список и просмотр, изменить ничего нельзя. Остальным сервер отвечает так, будто этой страницы нет */
+  const handlePlayerGardens = (req: IncomingMessage, res: ServerResponse, key?: string) => {
+    const { playerId } = authorize(req);
+    if (ownerId === undefined || playerId !== ownerId || !playerGardens) throw new HttpError(404, 'not_found');
+    if (req.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+    if (key === undefined) return sendJson(res, 200, { players: playerGardens.list(), now: Date.now() });
+    const player = playerGardens.find(key);
+    const data = player && devMode.getReal(player.playerId);
+    if (!data) throw new HttpError(404, 'not_found');
+    const isWatered = friends.helps.isWatered(player.playerId, player.savedAt);
+    sendJson(res, 200, { name: player.name, level: data.game.state.profile.level, ...describeGarden({ data }, isWatered) });
+  };
+
   /** Подарочные коды владельца. Остальным сервер отвечает так, будто этой страницы нет */
   const handleCodes = async (req: IncomingMessage, res: ServerResponse, id: number | null) => {
     const { playerId } = authorize(req);
@@ -486,6 +502,8 @@ export const createApp = ({
     if (marketPath) return handleMarket(req, res, marketPath[1] ? Number(marketPath[1]) : null);
     if (pathname === '/api/admin/market') return handleMarketAdmin(req, res);
     if (pathname === '/api/admin/stats') return handleStats(req, res);
+    const gardensPath = /^\/api\/admin\/gardens(?:\/([0-9a-f]{24}))?$/.exec(pathname);
+    if (gardensPath) return handlePlayerGardens(req, res, gardensPath[1]);
     if (pathname === '/api/admin/dev') return handleTrial(req, res, (playerId) => ownerId !== undefined && playerId === ownerId);
     if (pathname === '/api/beta') return handleTrial(req, res, devMode.isTester);
     if (pathname === '/api/me') return handlePlayer(req, res);
